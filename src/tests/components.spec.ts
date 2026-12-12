@@ -189,6 +189,25 @@ describe('Components', () => {
             expect(($circle as Element)?.tagName.toLowerCase()).toBe('circle');
         });
 
+        it.each([
+            'clipPath', 'linearGradient', 'radialGradient', 'animateMotion', 'feBlend',
+            'foreignObject', 'textPath', 'desc', 'metadata',
+        ])('should create <%s> in the SVG namespace with its casing intact', (tag) => {
+            const $el = parseHTMLString(
+                `<${tag}></${tag}>`,
+                document as unknown as Document
+            ) as Element;
+
+            expect($el.namespaceURI).toBe('http://www.w3.org/2000/svg');
+            expect($el.tagName).toBe(tag);
+        });
+
+        it('should still match a capitalised SVG tag through the lowercase fallback', () => {
+            const $el = parseHTMLString('<Circle></Circle>', document as unknown as Document) as Element;
+
+            expect($el.namespaceURI).toBe('http://www.w3.org/2000/svg');
+        });
+
         it('should return a valid HTMLElement from an HTMLElement node', () => {
             const $result = parseHTMLString(
                 document.createElement('div') as unknown as HTMLElement,
@@ -1508,6 +1527,21 @@ describe('Components', () => {
         it('should default children to an empty array', () => {
             const link = UltraLink({ href: '/home' });
             expect(link.children.length).toBe(0);
+        });
+
+        it('should report a navigation failure under its own name', () => {
+            happyWindow.history.pushState({}, '', '/err-start');
+            const link = UltraLink({ href: '/err-dest' });
+            const pushSpy = vi.spyOn(window.history, 'pushState').mockImplementation(() => {
+                throw new Error('blocked');
+            });
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            link.click();
+
+            expect(errorSpy).toHaveBeenCalledWith('UltraLink: Navigation error:', expect.any(Error));
+            pushSpy.mockRestore();
+            errorSpy.mockRestore();
         });
 
         it('should attach event handlers to the anchor element', () => {
