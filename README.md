@@ -221,6 +221,41 @@ const Component = `<div class="${styles.container}">
 </div>`;
 ```
 
+### Vite plugin: `ultraStyles` as CSS files
+
+The optional `ultra-light-js/vite` plugin turns static `ultraStyles` calls into virtual CSS modules, so their CSS goes through Vite's CSS pipeline and is bundled into cacheable files instead of being injected at runtime. It needs Vite 7 or later and has no options.
+
+```javascript
+// vite.config.js
+import { defineConfig } from 'vite';
+import { ultraStylesPlugin } from 'ultra-light-js/vite';
+
+export default defineConfig({
+  plugins: [ultraStylesPlugin()],
+});
+```
+
+Your code does not change: each call still returns an object keyed by your original class names.
+
+**Extracted:** calls to `ultraStyles` imported from `ultra-light-js` (renamed and namespace imports included) whose CSS is a string or template literal. `${...}` and variables must resolve to string or number `const`s in the same file.
+
+**Left on the runtime path**, with a build warning naming the file and line:
+
+- CSS that depends on runtime values, `let`/`var`, parameters or imported constants.
+- Calls that pass the `document` argument.
+- CSS with an `@import` of a local file, or CSS that Vite cannot process.
+- All calls when `css.transformer` is `'lightningcss'` or `css.modules` is `false`.
+- Calls where `css.modules.localsConvention` maps two class names to the same key.
+
+`ultraStyles2` is never extracted.
+
+**Differences from the runtime:**
+
+- Generated class names differ, and follow your `css.modules` settings. Ids and `@keyframes` names stay global, as at runtime.
+- CSS loads when its module loads, not on the first call, and its order follows import order. The cascade against other stylesheets can differ.
+- Relative `url()`s resolve from the source file and are hashed and bundled. A missing file fails the build.
+- Dotted text inside `url()`, strings or comments is not treated as a class name, so it is not renamed or added to the returned object.
+
 ### ultraStyles2(cssObject, document?)
 
 Like `ultraStyles`, but takes a CSS-in-JS object (camelCase properties) instead of a CSS string. Returns a map of original keys to hashed class names.
