@@ -476,6 +476,84 @@ Inserts a component directly after a given application root element, outside of 
 ultraPortal('#app', '<div class="modal">Hello from a portal</div>');
 ```
 
+## JSX / TSX
+
+ultra-light.js ships an automatic JSX runtime. A JSX expression evaluates to a real DOM
+node, built with `UltraComponent`. There is no virtual DOM and no re-rendering: use
+`trigger` for updates.
+
+### Setup
+
+TypeScript (`.tsx`), in `tsconfig.json`:
+```json
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "ultra-light-js"
+  }
+}
+```
+
+Vite projects with `.jsx` files, in `vite.config.js`:
+```javascript
+export default defineConfig({
+  esbuild: { jsx: 'automatic', jsxImportSource: 'ultra-light-js' }
+});
+```
+
+### Usage
+
+```jsx
+import { ultraState } from 'ultra-light-js';
+
+export function Counter() {
+  const [getCount, setCount, subscribeToCount] = ultraState(0);
+
+  return (
+    <div className="counter">
+      <h1 trigger={[{
+        subscriber: subscribeToCount,
+        triggerFunction: ($h1) => { $h1.textContent = String(getCount()); }
+      }]}>{getCount()}</h1>
+      <button onClick={() => setCount(getCount() + 1)}>Increase</button>
+    </div>
+  );
+}
+
+document.body.appendChild(<Counter />);
+```
+
+### Rules
+
+- `{getCount()}` is evaluated once. To keep it current, add a `trigger`.
+- `on<Event>` props attach listeners. The event name is the prop without `on`, lowercased
+  (`onKeydown`, `onDblclick`).
+- `className` / `class` take a space separated string or an array. `style` takes an object or a string.
+- `trigger`, `onMount` and `cleanup` work as in `UltraComponent`.
+- Other props are set as attributes. `value`, `checked`, `selected` and `muted` also set the DOM property.
+- Strings are inserted as text, never parsed as HTML. Arrays are flattened; `null`, `undefined`
+  and booleans render nothing.
+- Function components receive their props as written.
+- `<>...</>` returns a `DocumentFragment`, although TypeScript types every JSX expression as
+  `UltraLightElement`.
+- SVG tags are recognised by name. `<a>` is always an HTML anchor, even inside `<svg>`.
+
+### The rest of the API
+
+| API | In JSX |
+| --- | --- |
+| `UltraLink` | `<UltraLink href="/about">About</UltraLink>` |
+| `UltraActivity` | `<UltraActivity component={<div />} mode={mode}>...</UltraActivity>` |
+| `UltraRouter` | `<UltraRouter routes={[{ path: '/', component: () => <Home /> }]} />` |
+| `UltraFragment` | `<>...</>` or `<UltraFragment>...</UltraFragment>` |
+| `UltraErrorBoundary` | `<UltraErrorBoundary factories={() => <Risky />} fallback={error => <p>{String(error)}</p>} />` |
+| `ultraPortal`, `ultraReplaceChildren` | Pass JSX as arguments: `ultraPortal('#app', <Modal />)` |
+| `ultraStyles`, `ultraStyles2` | `className={styles.card}` |
+| State, context, query and navigation functions | Unchanged |
+
+`UltraErrorBoundary` takes factories, not children: children are built before the boundary
+runs, so it could not catch their errors.
+
 ## Rendering lists
 
 The library is string-template based with no virtual DOM. The obvious way to
