@@ -1,5 +1,15 @@
 # ultra-light-js
 
+## 1.8.0
+
+### Minor Changes
+
+- dc39d31: Add JSX/TSX support through the automatic runtime (`ultra-light-js/jsx-runtime` and `ultra-light-js/jsx-dev-runtime`).
+
+### Patch Changes
+
+- 041743c: Create camelCase SVG tags such as `clipPath`, `linearGradient` and `feBlend` in the SVG namespace when parsed from an HTML string. `desc`, `foreignObject`, `metadata` and `textPath` are now treated as SVG tags too, from strings and in JSX.
+
 ## 1.7.0
 
 ### Minor Changes
