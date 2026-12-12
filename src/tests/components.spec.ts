@@ -1510,6 +1510,21 @@ describe('Components', () => {
             expect(link.children.length).toBe(0);
         });
 
+        it('should report a navigation failure under its own name', () => {
+            happyWindow.history.pushState({}, '', '/err-start');
+            const link = UltraLink({ href: '/err-dest' });
+            const pushSpy = vi.spyOn(window.history, 'pushState').mockImplementation(() => {
+                throw new Error('blocked');
+            });
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            link.click();
+
+            expect(errorSpy).toHaveBeenCalledWith('UltraLink: Navigation error:', expect.any(Error));
+            pushSpy.mockRestore();
+            errorSpy.mockRestore();
+        });
+
         it('should attach event handlers to the anchor element', () => {
             happyWindow.history.pushState({}, '', '/eh-start');
             let hovered = false;

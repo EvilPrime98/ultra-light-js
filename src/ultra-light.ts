@@ -442,6 +442,28 @@ export function UltraRouter(
 }
 
 /**
+ * @internal
+ * Pushes `href` to the history and notifies the router, inside a view transition
+ * when one is requested and supported. `source` prefixes the error message.
+ */
+function pushRoute(href: string, viewTransition: boolean, source: string): void {
+    function navigate(): void {
+        try {
+            window.history.pushState({}, '', href);
+            window.scrollTo({ top: 0, behavior: 'instant' });
+            window.dispatchEvent(new PopStateEvent('popstate'));
+        } catch (error) {
+            console.error(`${source}: Navigation error:`, error);
+        }
+    }
+    if (viewTransition && document.startViewTransition) {
+        document.startViewTransition(navigate);
+    } else {
+        navigate();
+    }
+}
+
+/**
  * Navigates to a new page within the UltraRouter context.
  * @param props
  * @param props.href The href of the link. It should be a relative path.
@@ -454,28 +476,11 @@ export function ultraNavigate({
     href: string;
     viewTransition?: boolean;
 }): void {
-    function navigate() {
-        try {
-            window.history.pushState({}, '', href);
-            window.scrollTo({ top: 0, behavior: 'instant' });
-            window.dispatchEvent(new PopStateEvent('popstate'));
-        } catch (error) {
-            console.error('ultraNavigate: Navigation error:', error);
-        }
-    }
     if (!href) {
         console.warn('ultraNavigate: a valid href is required');
         return;
     }
-    if (!viewTransition) {
-        navigate();
-    }else{
-        if (!document.startViewTransition) {
-            navigate();
-            return;
-        }
-        document.startViewTransition(navigate);
-    }
+    pushRoute(href, viewTransition, 'ultraNavigate');
 }
 
 /**
@@ -648,31 +653,14 @@ export function UltraLink({
     }
     const link = document.createElement('a') as UltraLightAnchor;
     link.href = href;
-    function navigate() {
-        try {
-            window.history.pushState({}, '', href);
-            window.scrollTo({ top: 0, behavior: 'instant' });
-            window.dispatchEvent(new PopStateEvent('popstate'));
-        } catch (error) {
-            console.error('UltraLink: Navigation error:', error);
-        }
-    }
     function clickHandler(
         e: MouseEvent
     ): void {
         if (e.ctrlKey || e.metaKey) return;
         e.preventDefault();
         if (window.location.pathname === href) return;
-        if (!viewTransition) {
-            navigate();
-        } else {
-            if (!document.startViewTransition) {
-                navigate();
-                return;
-            }
-            document.startViewTransition(navigate);
-        }
-    };
+        pushRoute(href, viewTransition, 'UltraLink');
+    }
     const cleanupFunctions: UltraCleanupFunction[] = [];
 
     children.forEach(child => {
