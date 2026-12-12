@@ -13,5 +13,6 @@ export const SVG_EXCLUSIVE_TAGS = new Set([
     'feGaussianBlur', 'feImage', 'feMerge', 'feMergeNode', 'feMorphology',
     'feOffset', 'fePointLight', 'feSpecularLighting', 'feSpotLight', 'feTile',
     'feTurbulence', 'view', 'font', 'glyph', 'missing-glyph', 'vkern', 'hkern',
-    'color-profile', 'switch', 'cursor', 'image'
+    'color-profile', 'switch', 'cursor', 'image',
+    'desc', 'foreignObject', 'metadata', 'textPath'
 ]);

@@ -102,8 +102,10 @@ export function parseHTMLString(
     if (!trimmed) return null;
     const tagMatch = trimmed.match(TAG_REGEX);
     if (!tagMatch) return null;
-    const tag = (tagMatch[1] as string).toLowerCase();
-    if (SVG_EXCLUSIVE_TAGS.has(tag)) {
+    // SVG names are case-sensitive (`clipPath`), so match the tag as written first.
+    // The lowercase lookup keeps input such as `<Circle>` matching.
+    const tag = tagMatch[1] as string;
+    if (SVG_EXCLUSIVE_TAGS.has(tag) || SVG_EXCLUSIVE_TAGS.has(tag.toLowerCase())) {
         const svgHost = getSvgHost(document);
         svgHost.innerHTML = trimmed;
         const svgNode = svgHost.firstElementChild;

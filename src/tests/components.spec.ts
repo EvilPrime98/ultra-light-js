@@ -189,6 +189,25 @@ describe('Components', () => {
             expect(($circle as Element)?.tagName.toLowerCase()).toBe('circle');
         });
 
+        it.each([
+            'clipPath', 'linearGradient', 'radialGradient', 'animateMotion', 'feBlend',
+            'foreignObject', 'textPath', 'desc', 'metadata',
+        ])('should create <%s> in the SVG namespace with its casing intact', (tag) => {
+            const $el = parseHTMLString(
+                `<${tag}></${tag}>`,
+                document as unknown as Document
+            ) as Element;
+
+            expect($el.namespaceURI).toBe('http://www.w3.org/2000/svg');
+            expect($el.tagName).toBe(tag);
+        });
+
+        it('should still match a capitalised SVG tag through the lowercase fallback', () => {
+            const $el = parseHTMLString('<Circle></Circle>', document as unknown as Document) as Element;
+
+            expect($el.namespaceURI).toBe('http://www.w3.org/2000/svg');
+        });
+
         it('should return a valid HTMLElement from an HTMLElement node', () => {
             const $result = parseHTMLString(
                 document.createElement('div') as unknown as HTMLElement,
