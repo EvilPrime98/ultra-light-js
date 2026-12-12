@@ -26,6 +26,16 @@ describe('dist/ultra-light.js: native Node ESM resolution', () => {
         expect(result.stderr).not.toMatch(/ERR_MODULE_NOT_FOUND/);
     });
 
+    const jsxEntry = resolve(__dirname, '../../dist/jsx-dev-runtime.js');
+
+    it.skipIf(!existsSync(jsxEntry))('loads the JSX runtime entries', () => {
+        const result = spawnSync(process.execPath, ['-e', `import(${JSON.stringify(pathToFileURL(jsxEntry).href)})`], {
+            encoding: 'utf-8'
+        });
+
+        expect(result.status).toBe(0);
+    });
+
     const pluginEntry = resolve(__dirname, '../../dist/vite.js');
 
     it.skipIf(!existsSync(pluginEntry))('loads the Vite plugin entry', () => {
