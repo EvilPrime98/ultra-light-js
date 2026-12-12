@@ -7,7 +7,7 @@ export default tseslint.config(
   {
     // TypeScript files — full type-aware linting
     extends: [js.configs.recommended, ...tseslint.configs.recommendedTypeChecked],
-    files: ["**/*.{ts,mts,cts}"],
+    files: ["**/*.{ts,tsx,mts,cts}"],
     languageOptions: {
       globals: globals.browser,
       parserOptions: {
