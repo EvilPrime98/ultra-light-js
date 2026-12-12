@@ -1,5 +1,11 @@
 # ultra-light-js
 
+## 1.7.0
+
+### Minor Changes
+
+- d29d08e: Add the `ultra-light-js/vite` plugin, which extracts static `ultraStyles` calls into virtual CSS modules. Vite 7+ is an optional peer dependency.
+
 ## 1.6.3
 
 ### Patch Changes
