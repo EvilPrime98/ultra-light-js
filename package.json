@@ -16,6 +16,10 @@
     ".": {
       "types": "./dist/ultra-light.d.ts",
       "import": "./dist/ultra-light.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "import": "./dist/vite.js"
     }
   },
   "files": [
@@ -64,6 +68,14 @@
     "url": "https://github.com/EvilPrime98/ultra-light-js/issues"
   },
   "homepage": "https://github.com/EvilPrime98/ultra-light-js#readme",
+  "peerDependencies": {
+    "vite": ">=7.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@changesets/cli": "^2.31.0",
     "@eslint/js": "^10.0.1",
