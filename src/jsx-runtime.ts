@@ -13,7 +13,8 @@ import {
     type UltraElementProps,
     type UltraLightElement,
     type UltraRoute,
-    type UltraTrigger
+    type UltraTrigger,
+    type UltraTypedEvent
 } from './types.js';
 
 /**
@@ -35,7 +36,7 @@ export type UltraAttributeValue = string | number | boolean | null | undefined;
  */
 export type UltraEventProps<T extends Element> = {
     [E in keyof HTMLElementEventMap as `on${Capitalize<E>}`]?:
-        | ((event: HTMLElementEventMap[E] & { currentTarget: T }) => void)
+        | ((event: UltraTypedEvent<HTMLElementEventMap[E], T>) => void)
         | EventListenerObject;
 };
 
