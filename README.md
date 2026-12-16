@@ -587,9 +587,10 @@ listeners) is set imperatively after the clone rather than interpolated into
 the markup, so this pattern earns its place on hot or long lists and is
 usually not worth it for a short static one.
 
-`parseHTMLString` already reuses a single `<template>` parse host per document,
-so the naive pattern does not allocate a host per call — but it still runs the
-full parser every call, which cloning avoids.
+`parseHTMLString` caches HTML of up to 1,024 characters once it has parsed it
+twice and clones it after that, so repeating it is cheap. Interpolated rows are
+different strings, so each one still runs the parser, which cloning a template
+avoids.
 
 ## Examples
 

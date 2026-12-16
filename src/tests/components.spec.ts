@@ -34,54 +34,39 @@ describe('Components', () => {
 
         const doc = document as unknown as Document;
 
-        it('returns distinct nodes for the same markup', () => {
-            const a = parseHTMLString('<ul><li>x</li></ul>', doc) as HTMLElement;
-            const b = parseHTMLString('<ul><li>x</li></ul>', doc) as HTMLElement;
-            expect(a).not.toBe(b);
-            expect(a.outerHTML).toBe(b.outerHTML);
-        });
-
         it('does not leak mutations into later results', () => {
-            const a = parseHTMLString('<p class="k">t</p>', doc) as HTMLElement;
-            a.className = 'changed';
-            a.appendChild(doc.createElement('b'));
-            const b = parseHTMLString('<p class="k">t</p>', doc) as HTMLElement;
-            expect(b.outerHTML).toBe('<p class="k">t</p>');
+            for (let i = 0; i < 4; i++) {
+                const node = parseHTMLString('<p class="k">t</p>', doc) as HTMLElement;
+                expect(node.outerHTML).toBe('<p class="k">t</p>');
+                node.className = 'changed';
+                node.appendChild(doc.createElement('b'));
+            }
         });
 
         it('parses table parts through the cache like the native parser', () => {
+            parseHTMLString('<tr></tr>', doc);
             parseHTMLString('<tr></tr>', doc);
             const tr = parseHTMLString('<tr></tr>', doc) as HTMLElement;
             expect(tr.tagName.toLowerCase()).toBe('tr');
         });
 
         it.each([
-            '<input value="a">',
+            '<div><input value="a"><input type="checkbox" checked></div>',
+            '<select><option>a</option><option selected>b</option></select>',
             '<textarea>t</textarea>',
-            '<div id="x"></div>',
-            '<button onclick="f()"></button>',
-            '<my-el></my-el>',
-        ])('bypasses the cache for %s', markup => {
-            const first = parseHTMLString(markup, doc) as HTMLElement;
-            const second = parseHTMLString(markup, doc) as HTMLElement;
-            expect(first).not.toBe(second);
-            expect(first.outerHTML).toBe(second.outerHTML);
+            '<div id="x" data-id="1"><template><b>y</b></template></div>',
+            `<div>${'x'.repeat(2000)}</div>`,
+        ])('returns equal, distinct nodes on every call for %s', markup => {
+            const results = [1, 2, 3].map(() => parseHTMLString(markup, doc) as HTMLElement);
+            expect(new Set(results).size).toBe(3);
+            expect(new Set(results.map(node => node.outerHTML)).size).toBe(1);
         });
 
-        it('skips caching for long markup but still parses it', () => {
-            const long = `<div>${'x'.repeat(300)}</div>`;
-            const a = parseHTMLString(long, doc) as HTMLElement;
-            const b = parseHTMLString(long, doc) as HTMLElement;
-            expect(a).not.toBe(b);
-            expect(a.textContent).toHaveLength(300);
-        });
-
-        it('evicts old entries past the bound and refreshes recent ones', () => {
-            for (let i = 0; i < 200; i++) parseHTMLString(`<i class="e${i}"></i>`, doc);
-            const again = parseHTMLString('<i class="e0"></i>', doc) as HTMLElement;
-            expect(again.outerHTML).toBe('<i class="e0"></i>');
-            const recent = parseHTMLString('<i class="e199"></i>', doc) as HTMLElement;
-            expect(recent.outerHTML).toBe('<i class="e199"></i>');
+        it('keeps returning correct markup after the cache fills up', () => {
+            for (let i = 0; i < 2000; i++) {
+                const markup = `<i class="e${i % 600}"></i>`;
+                expect((parseHTMLString(markup, doc) as HTMLElement).outerHTML).toBe(markup);
+            }
         });
 
         it('isolates the cache per document', () => {

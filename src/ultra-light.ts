@@ -53,19 +53,16 @@ const svgHosts = new WeakMap<Document, SVGSVGElement>();
 
 /**
  * @internal
- * Bounded LRU of pristine parsed nodes, per `Document`, keyed by trimmed markup.
- * Repeated markup (list rows) is cloned instead of re-parsed. Entries are never
- * handed out directly, so mutating a returned node cannot affect later calls.
+ * The parse cache of each `Document`. `nodes` holds pristine copies. The caller
+ * gets a clone, never the copy. `seen` holds the markup of the first parse. The
+ * second parse stores a copy, so a string that does not repeat (an interpolated
+ * list row) does not pay for one. A full container is cleared, not evicted entry
+ * by entry, so that a hit costs one lookup.
  */
-const templateCaches = new WeakMap<Document, Map<string, Element>>();
-const TEMPLATE_CACHE_MAX_ENTRIES = 64;
-const TEMPLATE_CACHE_MAX_LENGTH = 256;
-/**
- * @internal
- * Markup that can carry per-instance state or special parsing semantics is
- * never cached: form controls, scripts, ids, inline handlers, custom elements.
- */
-const UNCACHEABLE_MARKUP = /<(?:script|input|textarea|select|form|template)\b|<[a-z][a-z0-9]*-|\bid\s*=|\bon[a-z]+\s*=/i;
+const parseCaches = new WeakMap<Document, { nodes: Map<string, Element>; seen: Set<string> }>();
+const PARSE_CACHE_MAX_NODES = 256;
+const PARSE_CACHE_MAX_SEEN = 1024;
+const PARSE_CACHE_MAX_LENGTH = 1024;
 
 /** @internal Returns the cached `<template>` parse host for `doc`, creating it on first use. */
 function getTemplateHost(doc: Document): HTMLTemplateElement {
@@ -113,26 +110,23 @@ export function parseHTMLString(
         svgHost.innerHTML = '';
         return svgNode;
     }
-    const cacheable = trimmed.length <= TEMPLATE_CACHE_MAX_LENGTH && !UNCACHEABLE_MARKUP.test(trimmed);
-    let cache: Map<string, Element> | undefined;
-    if (cacheable) {
-        cache = templateCaches.get(document);
-        if (!cache) templateCaches.set(document, cache = new Map<string, Element>());
-        const hit = cache.get(trimmed);
-        if (hit) {
-            // Re-insert to mark as most recently used.
-            cache.delete(trimmed);
-            cache.set(trimmed, hit);
-            return hit.cloneNode(true) as HTMLElement;
-        }
-    }
+    let cache = parseCaches.get(document);
+    if (!cache) parseCaches.set(document, cache = { nodes: new Map(), seen: new Set() });
+    const { nodes, seen } = cache;
+    const hit = nodes.get(trimmed);
+    if (hit) return hit.cloneNode(true) as HTMLElement;
     const templateHost = getTemplateHost(document);
     templateHost.innerHTML = trimmed;
     const node = templateHost.content.firstElementChild;
     templateHost.innerHTML = '';
-    if (cache && node) {
-        cache.set(trimmed, node.cloneNode(true) as Element);
-        if (cache.size > TEMPLATE_CACHE_MAX_ENTRIES) cache.delete(cache.keys().next().value!);
+    if (node && trimmed.length <= PARSE_CACHE_MAX_LENGTH) {
+        if (seen.has(trimmed)) {
+            if (nodes.size >= PARSE_CACHE_MAX_NODES) nodes.clear();
+            nodes.set(trimmed, node.cloneNode(true) as Element);
+        } else {
+            if (seen.size >= PARSE_CACHE_MAX_SEEN) seen.clear();
+            seen.add(trimmed);
+        }
     }
     return node;
 }
