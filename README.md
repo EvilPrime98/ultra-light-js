@@ -214,6 +214,8 @@ Creates automatically scoped styles. Returns a map of original class names to ha
 Only class names in selectors are renamed, including nested rules, at-rule blocks and `@scope`. Strings, comments, `url()` and declaration values stay as written. Escaped and non-ASCII names are keyed by the unescaped name: `.md\:flex` is `styles['md:flex']`.
 
 It is not a full CSS module: ids and `@keyframes` names stay global, and `:global()`, `@value` and `composes` are not supported.
+
+Each new CSS string adds its own `<style>` element to the document, in call order. Only the first has the id `ultra-styles`.
 ```javascript
 const styles = ultraStyles(`
   .container {

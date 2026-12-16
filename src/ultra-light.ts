@@ -993,7 +993,7 @@ export function UltraActivity({
 }
 
 /** @internal Comments and strings, which can hold any character. */
-const CSS_TEXT = /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/.source;
+const CSS_TEXT = /\/\*(?:(?!\*\/)[^])*(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/.source;
 
 /** @internal The rest of a statement, up to its `{`, `}` or `;`. */
 const CSS_REST = `(?:${CSS_TEXT}|\\\\[\\s\\S]|/(?!\\*)|[^{};"'\\\\/])*`;
@@ -1009,18 +1009,27 @@ const CSS_CLASS = new RegExp(
     'gi'
 );
 
-/** @internal The `<style id="ultra-styles">` element of a `Document`, created on first use. */
-function getStyleElement(document: Document): HTMLElement {
-    let styleEl = document.getElementById('ultra-styles');
-    if (!styleEl) {
-        styleEl = document.createElement('style');
-        styleEl.id = 'ultra-styles';
-        document.head.appendChild(styleEl);
-    }
-    return styleEl;
-}
+/** @internal What has been injected into one `Document`, stored on it. */
+type StyleDocument = Document & {
+    _ultra?: { cache: Map<string, Record<string, string>>; last?: Element };
+};
 
-const styleCache = new Map<string, Record<string, string>>();
+/**
+ * @internal Adds one `<style>` per call: appending to a shared element makes the
+ * browser parse all of it again. Each goes after the previous one, so the cascade
+ * follows call order. The first has the id `ultra-styles`.
+ */
+function injectStyle(document: Document, sheets: NonNullable<StyleDocument['_ultra']>, css: string): void {
+    const style = document.createElement('style');
+    style.textContent = css;
+    if (sheets.last?.isConnected) {
+        sheets.last.after(style);
+    } else {
+        style.id = 'ultra-styles';
+        document.head.appendChild(style);
+    }
+    sheets.last = style;
+}
 
 /**
  * Returns a map of class names and their corresponding hashed class names.
@@ -1042,11 +1051,10 @@ export function ultraStyles(
 
     const hash = stableHash(cssString);
 
-    if (styleCache.has(hash)) {
-        return styleCache.get(hash)!;
-    }
+    const sheets = (document as StyleDocument)._ultra ||= { cache: new Map<string, Record<string, string>>() };
 
-    const styleEl = getStyleElement(document);
+    const hit = sheets.cache.get(hash);
+    if (hit) return hit;
 
     const classMap: Record<string, string> = {};
 
@@ -1060,13 +1068,9 @@ export function ultraStyles(
         return `${token}_${hash}`;
     });
 
-    // Append a text node. `textContent +=` reads and parses the whole
-    // stylesheet on every call (O(n) per injection). No "already injected"
-    // scan is needed: `styleCache` above returns early for any hash this
-    // module has injected.
-    styleEl.appendChild(document.createTextNode(`\n/*${hash}*/\n${scopedCSS}`));
+    injectStyle(document, sheets, scopedCSS);
 
-    styleCache.set(hash, classMap);
+    sheets.cache.set(hash, classMap);
 
     return classMap;
 }
@@ -1262,7 +1266,7 @@ export function ultraStyles2<T extends Record<string, CSSProperties>>(
         if (hit) return hit as Record<keyof T, string>;
     }
 
-    const $styleEl = getStyleElement(document);
+    const sheets = (document as StyleDocument)._ultra ||= { cache: new Map<string, Record<string, string>>() };
 
     const returnable: Record<string, string> = {};
     const hash = stableHash(JSON.stringify(cssObject));
@@ -1274,8 +1278,8 @@ export function ultraStyles2<T extends Record<string, CSSProperties>>(
         perDoc.set(cssObject, result);
     };
 
-    if (styleCache.has(hash)) {
-        const cached = styleCache.get(hash)!;
+    const cached = sheets.cache.get(hash);
+    if (cached) {
         remember(cached);
         return cached as Record<keyof T, string>;
     }
@@ -1296,9 +1300,9 @@ export function ultraStyles2<T extends Record<string, CSSProperties>>(
         cssString += `}\n`;
     }
 
-    $styleEl.appendChild(document.createTextNode(cssString));
+    injectStyle(document, sheets, cssString);
 
-    styleCache.set(hash, returnable);
+    sheets.cache.set(hash, returnable);
     remember(returnable);
 
     return returnable as Record<keyof T, string>;
