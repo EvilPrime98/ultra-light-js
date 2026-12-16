@@ -10,6 +10,8 @@ window.impl = (() => {
     const makeRow = () => {
         const id = nextId++;
         const [getLabel, setLabel, subLabel] = ultraState(`row ${id}`);
+        // Text goes in as nodes: UltraComponent ignores children strings that are not markup.
+        const text = value => document.createTextNode(value);
         const tr = UltraComponent({
             component: '<tr></tr>',
             trigger: [{
@@ -17,10 +19,11 @@ window.impl = (() => {
                 triggerFunction: node => { node.classList.toggle('sel', getSel() === id); },
             }],
             children: [
-                UltraComponent({ component: '<td></td>', className: ['id'], children: [String(id)] }),
+                UltraComponent({ component: '<td></td>', className: ['id'], children: [text(String(id))] }),
                 UltraComponent({
                     component: '<td></td>',
                     className: ['label'],
+                    children: [text(getLabel())],
                     trigger: [{
                         subscriber: subLabel,
                         triggerFunction: node => { node.textContent = getLabel(); },
@@ -28,7 +31,7 @@ window.impl = (() => {
                 }),
                 UltraComponent({
                     component: '<td></td>',
-                    children: [UltraComponent({ component: '<button></button>', className: ['rm'], children: ['x'] })],
+                    children: [UltraComponent({ component: '<button></button>', className: ['rm'], children: [text('x')] })],
                 }),
             ],
         });

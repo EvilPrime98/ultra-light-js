@@ -108,6 +108,13 @@ string-to-DOM primitive every factory funnels through. It runs under
 `happy-dom`, so the numbers are only meaningful as a **relative** before/after
 comparison of JS-side overhead — not as browser parity. CI runs `pnpm run
 bench` as a non-blocking job (`ci.yml`); a bench delta never fails a build.
+`src/tests/jsx.bench.tsx` compares `jsx` with hand-written `UltraComponent` calls
+that build the same DOM.
+
+`pnpm run bench:browser` runs in a real Chromium and compares vanilla DOM code,
+`UltraComponent` and JSX: timings, JS heap and bundle size. It fails when the three
+do not build the same DOM. Set `CHROME_PATH` to use an installed Chrome.
+
 
 ## API
 
@@ -203,6 +210,10 @@ unsub(); // unsubscribe
 ### ultraStyles(cssString)
 
 Creates automatically scoped styles. Returns a map of original class names to hashed class names.
+
+Only class names in selectors are renamed, including nested rules, at-rule blocks and `@scope`. Strings, comments, `url()` and declaration values stay as written. Escaped and non-ASCII names are keyed by the unescaped name: `.md\:flex` is `styles['md:flex']`.
+
+It is not a full CSS module: ids and `@keyframes` names stay global, and `:global()`, `@value` and `composes` are not supported.
 ```javascript
 const styles = ultraStyles(`
   .container {
@@ -210,10 +221,6 @@ const styles = ultraStyles(`
     background: white;
   }
   .title {
-
-Only class names in selectors are renamed, including nested rules, at-rule blocks and `@scope`. Strings, comments, `url()` and declaration values stay as written. Escaped and non-ASCII names are keyed by the unescaped name: `.md\:flex` is `styles['md:flex']`.
-
-It is not a full CSS module: ids and `@keyframes` names stay global, and `:global()`, `@value` and `composes` are not supported.
     color: blue;
     font-size: 24px;
   }
