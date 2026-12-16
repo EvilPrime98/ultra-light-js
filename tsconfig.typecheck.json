@@ -3,5 +3,5 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["src/*.ts", "src/tests/jsx.spec.tsx"]
+  "include": ["src/*.ts", "src/tests/jsx.spec.tsx", "src/tests/components.spec.ts"]
 }
