@@ -951,6 +951,59 @@ describe('hooks', () => {
             expect(ultraStyles('', document)).toEqual({});
         });
 
+        const inject = (css: string): { styles: Record<string, string>; output: string; hash: string } => {
+            const styles = ultraStyles(css, document);
+            const appended = document.getElementById('ultra-styles')!.lastChild!.textContent!;
+            const [, hash = '', output = ''] = /^\n\/\*(\w+)\*\/\n([\s\S]*)$/.exec(appended) ?? [];
+            return { styles, output, hash };
+        };
+
+        it.each([
+            ['BEM modifiers', '.card {} .card--on {} .card__title {}', ['card', 'card--on', 'card__title']],
+            ['a shared prefix', '.btn {} .btn-primary {}', ['btn', 'btn-primary']],
+            ['non-ASCII names', '.título {} .名 {}', ['título', '名']],
+            ['escaped names', String.raw`.w-1\/2 {} .md\:flex:hover {} .\31 0 {}`, ['10', 'w-1/2', 'md:flex']],
+            ['an invalid code point escape', String.raw`.a\110000 {}`, ['a\uFFFD']],
+            ['grouped and compound selectors', '.a,.b.c>.d:not(.e){}', ['a', 'b', 'c', 'd', 'e']],
+            ['nested rules', '.a { color: red; & .b { top: 0 } .c & {} }', ['a', 'b', 'c']],
+            ['at-rule blocks', '@media (width > 1.5px) { .a {} } @layer x { .b {} }', ['a', 'b']],
+            ['@scope', '@scope (.a) to (.b) { .c {} }', ['a', 'b', 'c']],
+        ])('should scope %s', (_label, css, names) => {
+            const { styles, output, hash } = inject(css);
+            expect(Object.keys(styles)).toEqual(names);
+            names.forEach(name => expect(styles[name]).toBe(`${name}_${hash}`));
+            expect(output.split(`_${hash}`)).toHaveLength(names.length + 1);
+        });
+
+        it('should append the hash to the escaped selector text', () => {
+            const { output, hash } = inject(String.raw`.md\:grid {}`);
+            expect(output).toBe(String.raw`.md\:grid` + `_${hash} {}`);
+        });
+
+        it.each([
+            ['url()', '.com {} .a { background: url(https://a.com/i.png) }'],
+            ['an unquoted data: url()', '.png {} .a { background: url(data:image/png;base64,x.png) }'],
+            ['a string', '.png {} .a::after { content: "file.png {" }'],
+            ['a comment', '/* .note { } */ .a {}'],
+            ['a comment before an at-rule', '/* x */ @layer base.reset { .a {} }'],
+            ['@import', '@import url(https://a.com/x.css); .a {}'],
+            ['@font-face', '@font-face { src: url("https://a.test/f.woff2") } .a {}'],
+            ['@namespace', '@namespace svg url(http://www.w3.org/2000/svg); .a {}'],
+            ['a declaration value', '.a { --x: foo.bar; margin: .5em } .b { --y: a.c }'],
+            ['a keyframe percentage', '@keyframes k { 12.5% { top: 0 } .5% { top: 1px } } .a {}'],
+            ['an attribute value', '.a[href$=".pdf"] {}'],
+        ])('should not rename dotted text in %s', (_label, css) => {
+            const { styles, output, hash } = inject(css);
+            const scoped = Object.keys(styles).reduce(
+                (result, name) => result.replace(new RegExp(`\\.${name}(?=[ [:{])`), `.${name}_${hash}`), css);
+            expect(output).toBe(scoped);
+        });
+
+        it('should keep unterminated strings and comments as written', () => {
+            expect(Object.keys(inject('.a {} .b { content: "x.y').styles)).toEqual(['a', 'b']);
+            expect(Object.keys(inject('.c {} /* .d {}').styles)).toEqual(['c']);
+        });
+
         it('should return a map of class names to hashed class names', () => {
             const styles = ultraStyles('.foo { color: red; }', document);
             expect(styles).toHaveProperty('foo');

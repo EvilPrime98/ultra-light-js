@@ -180,7 +180,7 @@ export function ultraScope<T>(fn: () => T): [T, UltraCleanupFunction] {
             try {
                 unsub();
             } catch (error) {
-                console.error('Error while disposing ultraScope:', error);
+                console.error('ultraScope: cleanup:', error);
             }
         })];
     } finally {
@@ -203,7 +203,7 @@ export function ultraState<T>(initialValue: T, freeze = false): [
     (fn: (value: T) => void) => () => void
 ] {
     if (initialValue === undefined) {
-        console.warn('ultraState: initialValue is undefined');
+        console.warn('ultraState: no initialValue');
     }
 
     const maybeFreeze = (v: T): T =>
@@ -220,7 +220,7 @@ export function ultraState<T>(initialValue: T, freeze = false): [
             try {
                 fn(value);
             } catch (error) {
-                console.error('Error en subscriber de ultraState:', error);
+                console.error('ultraState: subscriber:', error);
             }
         });
     };
@@ -247,7 +247,7 @@ export function UltraContext<T>(
     let assigned = false;
     displayName = (!displayName) ? 'context' : displayName;
     if (initialValue === undefined) {
-        console.warn('UltraContext: initialValue is undefined');
+        console.warn('UltraContext: no initialValue');
     }
     let value = initialValue;
     const subscribers = new Set<(value: T) => void>();
@@ -257,7 +257,7 @@ export function UltraContext<T>(
         if (!owner) return true;
         if (!candidate) return false;
         if (!owner?.contains(candidate)) {
-            console.warn('UltraContext: unreachable context');
+            console.warn('UltraContext: unreachable');
             return false;
         }else{
             return true;
@@ -280,7 +280,7 @@ export function UltraContext<T>(
             try {
                 fn(value);
             } catch (error) {
-                console.error('UltraContext: error in subscriber:', error);
+                console.error('UltraContext: subscriber:', error);
             }
         });
     };
@@ -297,8 +297,7 @@ export function UltraContext<T>(
     ): void {
         if (assigned) {
             throw new Error(
-                `UltraContext: context owner for "${displayName}" cannot be reassigned.\n`
-                + `Current owner: ${owner?.tagName || 'null'}.`
+                `UltraContext: "${displayName}" already has an owner: ${owner?.tagName || 'null'}`
             );
         }
         owner = newOwner;
@@ -367,7 +366,7 @@ export function UltraRouter(
     const duplicates = paths.filter((p, i) => paths.indexOf(p) !== i && p !== '/*');
     
     if (duplicates.length > 0) {
-        console.warn('UltraRouter: Duplicate routes detected:', duplicates.join(', '));
+        console.warn('UltraRouter: duplicate routes:', duplicates.join(', '));
     }
 
     const container = document.createElement('div') as UltraLightDiv;
@@ -381,7 +380,7 @@ export function UltraRouter(
             try {
                 currentCleanup();
             } catch (error) {
-                console.error('Error while cleaning up previous route:', error);
+                console.error('UltraRouter: cleanup:', error);
             }
         }
 
@@ -479,7 +478,7 @@ export function ultraNavigate({
     viewTransition?: boolean;
 }): void {
     if (!href) {
-        console.warn('ultraNavigate: a valid href is required');
+        console.warn('ultraNavigate: no href');
         return;
     }
     pushRoute(href, viewTransition, 'ultraNavigate');
@@ -527,7 +526,7 @@ function applyUltraElementProps(
         try {
             node.setAttribute(key as string, attributes[key] as string);
         } catch (error) {
-            console.error(`Error applying attribute ${String(key)}:`, error);
+            console.error(`attribute ${String(key)}:`, error);
         }
     });
 
@@ -535,7 +534,7 @@ function applyUltraElementProps(
         try {
             (node.style as unknown as Record<string, string>)[key] = styles[key as keyof CSSStyleDeclaration] as string;
         } catch (error) {
-            console.error(`Error applying style ${key}:`, error);
+            console.error(`style ${key}:`, error);
         }
     });
 
@@ -543,7 +542,7 @@ function applyUltraElementProps(
         try {
             if (cls) node.classList.add(cls);
         } catch (error) {
-            console.error(`Error applying class ${cls}:`, error);
+            console.error(`class ${cls}:`, error);
         }
     });
 
@@ -561,7 +560,7 @@ function applyUltraElementProps(
                         cleanupFunctions.push(cleanupFn);
                     }
                 } catch (error) {
-                    console.error('Error while executing onMount function(s):', error);
+                    console.error('onMount:', error);
                 }
             })();
         });
@@ -582,13 +581,13 @@ function applyUltraElementProps(
                         try {
                             pendingCleanup();
                         } catch (error) {
-                            console.error('Error in trigger cleanup:', error);
+                            console.error('trigger cleanup:', error);
                         }
                     }
                     try {
                         pendingCleanup = triggerFunction(node);
                     } catch (error) {
-                        console.error('Error in triggerFunction:', error);
+                        console.error('triggerFunction:', error);
                     }
                 };
 
@@ -606,7 +605,7 @@ function applyUltraElementProps(
 
                 cleanupFunctions.push(() => pendingCleanup?.());
             } catch (error) {
-                console.error('Error in trigger:', error);
+                console.error('trigger:', error);
             }
         }
     });
@@ -615,7 +614,7 @@ function applyUltraElementProps(
         try {
             cleanupFunctions.push(fn);
         } catch (error) {
-            console.error('Error adding cleanup:', error);
+            console.error('cleanup:', error);
         }
     });
 
@@ -651,7 +650,7 @@ export function UltraLink({
     viewTransition?: boolean;
 } & UltraElementProps): UltraLightElement {
     if (!href) {
-        console.warn('UltraLink: href is required');
+        console.warn('UltraLink: no href');
     }
     const link = document.createElement('a') as UltraLightAnchor;
     link.href = href;
@@ -691,7 +690,7 @@ export function UltraLink({
             try {
                 fn();
             } catch (error) {
-                console.error('Error while cleaning up UltraLink:', error);
+                console.error('UltraLink: cleanup:', error);
             }
         });
     };
@@ -749,7 +748,7 @@ export function ultraReplaceChildren(
             try {
                 outgoing._cleanup?.();
             } catch (error) {
-                console.error('Error while cleaning up outgoing child in ultraReplaceChildren:', error);
+                console.error('ultraReplaceChildren: cleanup:', error);
             }
         }
     });
@@ -818,7 +817,7 @@ export function UltraComponent({
     const node = parseHTMLString(component) as UltraLightElement;
 
     if (!node) {
-        console.error('UltraComponent: Could not create node');
+        console.error('UltraComponent: no node');
         return document.createElement('div') as UltraLightElement;
     }
 
@@ -852,7 +851,7 @@ export function UltraComponent({
             try {
                 cleanup();
             } catch (error) {
-                console.error('Error al limpiar UltraComponent:', error);
+                console.error('UltraComponent: cleanup:', error);
             }
         });
     };
@@ -906,14 +905,14 @@ export function UltraActivity({
     const supportedTypes = ['display', 'visibility'];
 
     if (!supportedTypes.includes(type)) {
-        console.warn(`Activity: type not supported. Display will be used by default. Supported types: ${supportedTypes.join(', ')}`);
+        console.warn(`Activity: unknown type '${type}', using display`);
         type = 'display';
     }
 
     const element = parseHTMLString(component) as UltraLightElement;
 
     if (!element) {
-        console.error('Activity: Could not create element');
+        console.error('Activity: no element');
         return document.createElement('div') as UltraLightElement;
     }
 
@@ -959,7 +958,7 @@ export function UltraActivity({
                 targets.forEach(el => el.style.visibility = current ? 'visible' : 'hidden');
             }
         } catch (error) {
-            console.error('Error while updating Activity:', error);
+            console.error('Activity: update:', error);
         }
     };
 
@@ -984,13 +983,41 @@ export function UltraActivity({
             try {
                 cleanup();
             } catch (error) {
-                console.error('Error while cleaning up Activity:', error);
+                console.error('Activity: cleanup:', error);
             }
         });
     };
 
     return element;
 
+}
+
+/** @internal Comments and strings, which can hold any character. */
+const CSS_TEXT = /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/.source;
+
+/** @internal The rest of a statement, up to its `{`, `}` or `;`. */
+const CSS_REST = `(?:${CSS_TEXT}|\\\\[\\s\\S]|/(?!\\*)|[^{};"'\\\\/])*`;
+
+/**
+ * @internal A class selector (group 1), or text to step over. Only a statement
+ * that opens a block holds selectors, so a class must have a `{` ahead of it.
+ * `@scope` is the only at-rule whose prelude holds class selectors to scope.
+ */
+const CSS_CLASS = new RegExp(
+    `${CSS_TEXT}|@(?!scope)${CSS_REST}|\\\\.`
+    + `|\\.(?!\\d)((?:\\\\(?:[\\da-f]{1,6}\\s?|.)|[\\w\\u0080-\\uffff-])+)(?=${CSS_REST}\\{)`,
+    'gi'
+);
+
+/** @internal The `<style id="ultra-styles">` element of a `Document`, created on first use. */
+function getStyleElement(document: Document): HTMLElement {
+    let styleEl = document.getElementById('ultra-styles');
+    if (!styleEl) {
+        styleEl = document.createElement('style');
+        styleEl.id = 'ultra-styles';
+        document.head.appendChild(styleEl);
+    }
+    return styleEl;
 }
 
 const styleCache = new Map<string, Record<string, string>>();
@@ -1019,28 +1046,18 @@ export function ultraStyles(
         return styleCache.get(hash)!;
     }
 
-    let styleEl = document.getElementById('ultra-styles') as HTMLStyleElement | null;
-    if (!styleEl) {
-        styleEl = document.createElement('style');
-        styleEl.id = 'ultra-styles';
-        document.head.appendChild(styleEl);
-    }
+    const styleEl = getStyleElement(document);
 
     const classMap: Record<string, string> = {};
-    const classRegex = /\.([a-zA-Z_-][a-zA-Z0-9_-]*)/g;
-    let match: RegExpExecArray | null;
-    const classNames = new Set<string>();
 
-    while ((match = classRegex.exec(cssString)) !== null) {
-        classNames.add(match[1]!);
-    }
-
-    let scopedCSS = cssString;
-    classNames.forEach(className => {
-        const hashedClass = `${className}_${hash}`;
-        classMap[className] = hashedClass;
-        const pattern = new RegExp(`\\.${className}\\b`, 'g');
-        scopedCSS = scopedCSS.replace(pattern, `.${hashedClass}`);
+    // A single pass, so one name can never be replaced inside another.
+    const scopedCSS = cssString.replace(CSS_CLASS, (token, name: string | undefined) => {
+        if (!name) return token;
+        // Keys are the unescaped names (`.md\:flex` is `md:flex`).
+        const key = name.replace(/\\(?:([\da-f]{1,6})\s?|(.))/gi, (_match, hex: string | undefined, char: string) =>
+            hex ? String.fromCodePoint(parseInt(hex, 16) % 0x110000 || 0xfffd) : char);
+        classMap[key] = `${key}_${hash}`;
+        return `${token}_${hash}`;
     });
 
     // Append a text node. `textContent +=` reads and parses the whole
@@ -1067,7 +1084,7 @@ export function ultraCompState<T extends Record<string, unknown>>(
     freeze = false
 ): UltraCompStateResult<T> {
     if (typeof initialComp !== 'object' || initialComp === null) {
-        throw new Error('ultraCompState: initial value cannot be a primitive or null.');
+        throw new Error('ultraCompState: initial value must be an object');
     }
     const comp: Record<string, unknown> = {};
     (Object.keys(initialComp) as (keyof T)[]).forEach(key => {
@@ -1196,12 +1213,12 @@ export function ultraPortal(
     
     const $app = (typeof app === 'string') ? document.querySelector(app) : app;
     if (!$app) {
-        throw new Error('UltraPortal: No application found with selector:');
+        throw new Error('UltraPortal: selector matched nothing');
     }
 
     const $portalElement = parseHTMLString(portal);
     if (!$portalElement) {
-        throw new Error('UltraPortal: Invalid portal element');
+        throw new Error('UltraPortal: invalid element');
     }
 
     $app.after($portalElement);
@@ -1245,12 +1262,7 @@ export function ultraStyles2<T extends Record<string, CSSProperties>>(
         if (hit) return hit as Record<keyof T, string>;
     }
 
-    let $styleEl = document.getElementById('ultra-styles') as HTMLStyleElement | null;
-    if (!$styleEl) {
-        $styleEl = document.createElement('style');
-        $styleEl.id = 'ultra-styles';
-        document.head.appendChild($styleEl);
-    }
+    const $styleEl = getStyleElement(document);
 
     const returnable: Record<string, string> = {};
     const hash = stableHash(JSON.stringify(cssObject));

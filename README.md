@@ -13,7 +13,7 @@ An ultra-lightweight and reactive mini framework for modern web development, wit
 - **Scoped CSS**
 - **Context API**
 - **Zero dependencies**
-- **Ultra lightweight** - Less than 5KB minified
+- **Ultra lightweight** - About 5KB minified and gzipped
 - **TypeScript** - Fully typed
 
 ## Installation
@@ -210,6 +210,10 @@ const styles = ultraStyles(`
     background: white;
   }
   .title {
+
+Only class names in selectors are renamed, including nested rules, at-rule blocks and `@scope`. Strings, comments, `url()` and declaration values stay as written. Escaped and non-ASCII names are keyed by the unescaped name: `.md\:flex` is `styles['md:flex']`.
+
+It is not a full CSS module: ids and `@keyframes` names stay global, and `:global()`, `@value` and `composes` are not supported.
     color: blue;
     font-size: 24px;
   }
@@ -254,7 +258,8 @@ Your code does not change: each call still returns an object keyed by your origi
 - Generated class names differ, and follow your `css.modules` settings. Ids and `@keyframes` names stay global, as at runtime.
 - CSS loads when its module loads, not on the first call, and its order follows import order. The cascade against other stylesheets can differ.
 - Relative `url()`s resolve from the source file and are hashed and bundled. A missing file fails the build.
-- Dotted text inside `url()`, strings or comments is not treated as a class name, so it is not renamed or added to the returned object.
+- `:global()`, `@value` and `composes` work as in CSS modules. The runtime does not support them.
+- As in any Vite CSS module, `@font-palette-values` rules are removed.
 
 ### ultraStyles2(cssObject, document?)
 
