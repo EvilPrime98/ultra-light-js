@@ -6,7 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 import { SourceMap, type SourceMapPayload } from 'node:module';
-import { normalizePath, preprocessCSS, type Plugin, type ResolvedConfig } from 'vite';
+import { normalizePath, preprocessCSS, type Plugin, type ResolvedConfig, type Rollup } from 'vite';
 
 /** @internal ESTree node, read structurally: the parser's own types are not a dependency. */
 interface Node {
@@ -404,7 +404,11 @@ export function ultraStylesPlugin(): Plugin[] {
     /** Config with default CSS modules settings, used to list the original class names. */
     let namesConfig: ResolvedConfig;
     let keysConfig: ResolvedConfig;
+    /** Whether the CSS module's own export map is keyed by the original class names. */
+    let exportsOriginals = false;
     const modules = new Map<string, VirtualModule>();
+    /** Export map of each processed virtual module, as Vite's `getJSON` reports it. */
+    const exported = new Map<string, object>();
 
     const withModules = (options: object): ResolvedConfig =>
         ({ ...config, css: { ...config.css, modules: options } });
@@ -420,10 +424,21 @@ export function ultraStylesPlugin(): Plugin[] {
         return Object.keys(probe.modules ?? {})[0] ?? name;
     }
 
+    /**
+     * Lists the original class names. When the export map has them, the module is
+     * loaded here and Vite reuses that result, so its CSS is processed only once.
+     * Other settings rename or drop keys, which needs a second pass with defaults.
+     */
+    async function classNames(css: string, id: string, context: Rollup.PluginContext): Promise<string[]> {
+        if (!exportsOriginals) return Object.keys((await preprocessCSS(css, id, namesConfig)).modules ?? {});
+        if (!exported.has(id)) await context.load({ id });
+        return Object.keys(exported.get(id) ?? {});
+    }
+
     /** Lists `[originalName, exportedKey]` pairs for every class in the CSS. */
-    async function classKeys(css: string, id: string): Promise<[string, string][]> {
-        const result = await preprocessCSS(css, id, namesConfig);
-        const keys = await Promise.all(Object.keys(result.modules ?? {})
+    async function classKeys(css: string, id: string, context: Rollup.PluginContext): Promise<[string, string][]> {
+        const names = await classNames(css, id, context);
+        const keys = await Promise.all(names
             .map(async (name): Promise<[string, string]> => [name, await exportedKey(name)]));
         if (new Set(keys.map(([, key]) => key)).size !== keys.length) {
             throw new Error('two class names collide under css.modules.localsConvention');
@@ -437,7 +452,17 @@ export function ultraStylesPlugin(): Plugin[] {
         configResolved(resolved) {
             config = resolved;
             namesConfig = withModules({});
-            keysConfig = withModules({ ...(resolved.css.modules || {}), getJSON: undefined });
+            if (resolved.css.modules === false) return;
+            const options = resolved.css.modules ||= {};
+            exportsOriginals = !options.localsConvention && !options.globalModulePaths
+                && options.scopeBehaviour !== 'global';
+            const { getJSON } = options;
+            // The user's callback does not see the virtual modules.
+            options.getJSON = (file, json, output) => {
+                if (modules.has(file)) exported.set(file, json);
+                else getJSON?.(file, json, output);
+            };
+            keysConfig = withModules({ ...options, getJSON: undefined });
         },
 
         resolveId(source) {
@@ -515,23 +540,6 @@ export function ultraStylesPlugin(): Plugin[] {
                 const hash = createHash('sha256').update(css).digest('hex').slice(0, 16);
                 const moduleId = `${folder}/ultra-${hash}.module.css`;
 
-                let keys: [string, string][];
-                try {
-                    keys = await classKeys(scoped, moduleId);
-                } catch (error) {
-                    skip(`the CSS could not be processed (${error instanceof Error ? error.message : String(error)})`);
-                    continue;
-                }
-
-                // Vite only warns about a missing url() target, so check it here.
-                if (config.command === 'build') {
-                    for (const url of urls) {
-                        const found = await this.resolve(url.startsWith('.') ? url : `./${url}`, moduleId)
-                            ?? await this.resolve(url, moduleId);
-                        if (!found) this.error(`${location}: url(${url}) points to a missing file.`);
-                    }
-                }
-
                 if (!modules.has(moduleId)) {
                     const first = toOriginal(positionAt(code, result.origin.start));
                     const last = toOriginal(positionAt(code, result.origin.end)).line;
@@ -552,23 +560,45 @@ export function ultraStylesPlugin(): Plugin[] {
                     });
                 }
 
+                let keys: [string, string][];
+                try {
+                    keys = await classKeys(scoped, moduleId, this);
+                } catch (error) {
+                    skip(`the CSS could not be processed (${error instanceof Error ? error.message : String(error)})`);
+                    continue;
+                }
+
+                // Vite only warns about a missing url() target, so check it here.
+                if (config.command === 'build') {
+                    for (const url of urls) {
+                        const found = await this.resolve(url.startsWith('.') ? url : `./${url}`, moduleId)
+                            ?? await this.resolve(url, moduleId);
+                        if (!found) this.error(`${location}: url(${url}) points to a missing file.`);
+                    }
+                }
+
                 let index = imports.get(moduleId);
                 if (index === undefined) {
                     index = imports.size;
                     imports.set(moduleId, index);
-                    const entries = keys.map(([original, key]) =>
-                        `${JSON.stringify(original)}: __ultraCss${index}[${JSON.stringify(key)}] ?? ${JSON.stringify(original)}`);
+                    // `[name]` or `[name, exportedKey]`, so each name is written once.
+                    const entries = keys.map(([name, key]) => JSON.stringify(name === key ? [name] : [name, key]));
                     // JavaScript hoists imports and function declarations, so the
                     // appended code does not change any line number of the module.
                     // The cache returns one instance, as the runtime does.
                     footer += `import __ultraCss${index} from ${JSON.stringify(moduleId)};\n`
                         + `var __ultraMap${index};\n`
-                        + `function __ultraStyles${index}() { return __ultraMap${index} ||= { ${entries.join(', ')} }; }\n`;
+                        + `function __ultraStyles${index}() { return __ultraMap${index} ||= `
+                        + `__ultraPick(__ultraCss${index}, [${entries.join(', ')}]); }\n`;
                 }
                 replacements.push({ start: node.start, end: node.end, text: `__ultraStyles${index}()` });
             }
 
-            return replacements.length ? rewrite(code, replacements, footer, file) : null;
+            if (!replacements.length) return null;
+            // Maps each original class name to the name the CSS module exports.
+            footer += 'function __ultraPick(css, names) { return Object.fromEntries('
+                + 'names.map(([name, key = name]) => [name, css[key] ?? name])); }\n';
+            return rewrite(code, replacements, footer, file);
         },
     };
 

@@ -1,28 +1,71 @@
-// Real-browser benchmark: ultra-light.js vs hand-written vanilla (Playwright + Chromium).
-// Usage: pnpm run bench:browser   [--runs=15] [--json=out.json]
+// Real-browser benchmark: hand-written vanilla vs ultra-light.js vs ultra-light.js JSX
+// (Playwright + Chromium).
+// Usage: pnpm run bench:browser   [--runs=15] [--rounds=3] [--json=out.json]
+// Set CHROME_PATH to use an installed Chrome instead of Playwright's Chromium.
 // Timing covers the operation plus a forced style+layout (offsetHeight), not paint.
 import process from 'node:process';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+import { build } from 'vite';
 import { chromium } from 'playwright-core';
 
 const arg = (name, dflt) => process.argv.find(a => a.startsWith(`--${name}=`))?.split('=')[1] ?? dflt;
 const RUNS = Number(arg('runs', 15));
+const ROUNDS = Number(arg('rounds', 3));
+const IMPLS = ['vanilla', 'library', 'jsx'];
 const WARMUP = 3;
 const CYCLES = 200;
 const jsonOut = arg('json');
 
 const here = new URL('.', import.meta.url);
+
+/** Bundles `entry` in memory, minified like the global build, and returns the code. */
+async function bundle(entry, plugins = []) {
+    const result = await build({
+        configFile: false,
+        logLevel: 'silent',
+        esbuild: { jsx: 'automatic' },
+        plugins,
+        build: { write: false, lib: { entry, formats: ['iife'], name: 'Bench' } },
+    });
+    return [result].flat()[0].output[0].code;
+}
+
+/** Min+gzip size of the smallest app that creates one element with `source`. */
+async function appSize(source) {
+    const id = '\0size-entry';
+    const code = await bundle('size-entry', [{
+        name: 'size-entry',
+        // Vite resolves a lib entry to an absolute path first.
+        resolveId: request => request.endsWith('size-entry') ? id : null,
+        load: request => request === id ? source : null,
+    }]);
+    return gzipSync(code, { level: 9 }).length;
+}
+
+const src = fileURLToPath(new URL('../../src/', here)).replaceAll('\\', '/');
+const sizes = {
+    library: await appSize(`import { UltraComponent } from '${src}ultra-light.ts';
+        document.body.append(UltraComponent({ component: '<p></p>' }));`),
+    jsx: await appSize(`import { jsx } from '${src}jsx-runtime.ts';
+        document.body.append(jsx('p', {}));`),
+};
+const jsxBundle = await bundle(fileURLToPath(new URL('jsx.jsx', here)));
+
 const files = {
     '/': [new URL('index.html', here), 'text/html'],
     '/vanilla.js': [new URL('vanilla.js', here), 'text/javascript'],
     '/library.js': [new URL('library.js', here), 'text/javascript'],
     '/ultra-light.global.js': [new URL('../../dist/ultra-light.global.js', here), 'text/javascript'],
 };
+// Cross-origin isolation raises performance.now() resolution from 100 to 5 µs.
+const isolation = { 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' };
 const server = createServer((req, res) => {
     const entry = files[req.url.split('?')[0]];
     if (!entry) { res.writeHead(404).end(); return; }
-    res.writeHead(200, { 'content-type': entry[1] }).end(readFileSync(entry[0]));
+    res.writeHead(200, { 'content-type': entry[1], ...isolation }).end(readFileSync(entry[0]));
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -47,19 +90,47 @@ async function heap(cdp) {
     return metrics.find(m => m.name === 'JSHeapUsedSize').value;
 }
 
-async function runImpl(browser, impl) {
+async function openImpl(browser, impl) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     page.on('pageerror', e => { throw e; });
     await page.goto(`${base}/`);
     if (impl === 'library') await page.addScriptTag({ url: '/ultra-light.global.js' });
-    await page.addScriptTag({ url: `/${impl}.js` });
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Performance.enable');
+    // The JSX rows exist only as an in-memory bundle.
+    await page.addScriptTag(impl === 'jsx' ? { content: jsxBundle } : { url: `/${impl}.js` });
+    return page;
+}
 
-    const result = {};
+/** Fails the run when the implementations do not build the same DOM: timings would not compare. */
+async function assertSameDom(browser) {
+    const snapshots = [];
+    for (const impl of IMPLS) {
+        const page = await openImpl(browser, impl);
+        snapshots.push(await page.evaluate(() => {
+            const html = () => document.getElementById('tbody').innerHTML;
+            const out = [];
+            window.impl.create(20); out.push(html());
+            window.impl.update(); out.push(html());
+            window.impl.select(3); window.impl.select(7); out.push(html().replaceAll(' class=""', ''));
+            window.impl.swap(); out.push(html().replaceAll(' class=""', ''));
+            window.impl.remove(5); out.push(html().replaceAll(' class=""', ''));
+            window.impl.clear(); out.push(html());
+            return out;
+        }));
+        await page.close();
+    }
+    snapshots.forEach((snapshot, i) => snapshot.forEach((html, step) => {
+        if (html !== snapshots[0][step]) {
+            throw new Error(`DOM mismatch: ${IMPLS[i]} differs from ${IMPLS[0]} at step ${step}:\n${html.slice(0, 300)}`);
+        }
+    }));
+}
+
+/** Raw timing samples of every row, for one fresh page. */
+async function timeImpl(browser, impl) {
+    const page = await openImpl(browser, impl);
+    const samples = {};
     for (const row of ROWS) {
-        const runs = row.runs ?? RUNS;
-        const times = await page.evaluate(({ row, runs, warmup }) => {
+        samples[row.name] = await page.evaluate(({ row, runs, warmup }) => {
             const run = code => new Function('impl', code)(window.impl);
             const out = [];
             for (let i = 0; i < warmup + runs; i++) {
@@ -73,39 +144,71 @@ async function runImpl(browser, impl) {
                 if (i >= warmup) out.push(t1 - t0);
             }
             return out;
-        }, { row, runs, warmup: WARMUP });
-        result[row.name] = median(times);
+        }, { row, runs: row.runs ?? RUNS, warmup: WARMUP });
     }
+    await page.close();
+    return samples;
+}
+
+const RETAINED = 'JS heap held by 10,000 rows (MB)';
+const LEAK = `heap growth after mount/unmount x${CYCLES} (KB)`;
+
+async function memoryImpl(browser, impl) {
+    const page = await openImpl(browser, impl);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Performance.enable');
+    const cycle = n => page.evaluate(count => {
+        for (let i = 0; i < count; i++) { window.impl.create(1000); window.impl.clear(); }
+    }, n);
+
+    await cycle(WARMUP);
+    const empty = await heap(cdp);
+    await page.evaluate(() => window.impl.create(10000));
+    const full = await heap(cdp);
+    await page.evaluate(() => window.impl.clear());
 
     const before = await heap(cdp);
-    await page.evaluate(n => {
-        for (let i = 0; i < n; i++) { window.impl.create(1000); window.impl.clear(); }
-    }, CYCLES);
+    await cycle(CYCLES);
     const after = await heap(cdp);
-    result[`mount/unmount x${CYCLES} (heap growth, KB)`] = (after - before) / 1024;
-
     await page.close();
-    return result;
+    return { [RETAINED]: (full - empty) / 1024 / 1024, [LEAK]: (after - before) / 1024 };
 }
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
-const vanilla = await runImpl(browser, 'vanilla');
-const library = await runImpl(browser, 'library');
+await assertSameDom(browser);
+
+const samples = Object.fromEntries(IMPLS.map(impl => [impl, {}]));
+for (let round = 0; round < ROUNDS; round++) {
+    // Rotate the order so that no implementation always runs first or last.
+    for (let k = 0; k < IMPLS.length; k++) {
+        const impl = IMPLS[(round + k) % IMPLS.length];
+        const result = await timeImpl(browser, impl);
+        for (const [name, times] of Object.entries(result)) (samples[impl][name] ??= []).push(...times);
+    }
+}
+
+const results = {};
+for (const impl of IMPLS) {
+    results[impl] = Object.fromEntries(Object.entries(samples[impl]).map(([name, times]) => [name, median(times)]));
+    Object.assign(results[impl], await memoryImpl(browser, impl));
+}
+const version = browser.version();
 await browser.close();
 server.close();
 
 const lines = [
-    `Chromium ${RUNS} runs (median), ${WARMUP} warmup. Times in ms (op + forced layout).`,
+    `Chromium ${version}. Median of ${ROUNDS} rounds x ${RUNS} runs, ${WARMUP} warmup. Times in ms (op + forced layout).`,
     '',
-    '| row | vanilla | library | ratio |',
-    '| --- | ---: | ---: | ---: |',
+    '| row | vanilla | library | jsx | library/vanilla | jsx/vanilla | jsx/library |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: |',
 ];
-for (const name of Object.keys(vanilla)) {
-    const v = vanilla[name], l = library[name];
-    const heapRow = name.includes('heap');
-    const fmt = x => x.toFixed(heapRow ? 0 : 2);
-    const ratio = heapRow ? (l - v >= 0 ? `+${(l - v).toFixed(0)} KB` : `${(l - v).toFixed(0)} KB`) : `${(l / v).toFixed(2)}x`;
-    lines.push(`| ${name} | ${fmt(v)} | ${fmt(l)} | ${ratio} |`);
+for (const name of Object.keys(results.vanilla)) {
+    const [v, l, j] = IMPLS.map(impl => results[impl][name]);
+    // A ratio of heap growth, which is near zero, would only be noise.
+    const ratio = (a, b) => name === LEAK ? '-' : `${(a / b).toFixed(2)}x`;
+    const fmt = x => x.toFixed(name === LEAK ? 0 : 2);
+    lines.push(`| ${name} | ${fmt(v)} | ${fmt(l)} | ${fmt(j)} | ${ratio(l, v)} | ${ratio(j, v)} | ${ratio(j, l)} |`);
 }
+lines.push('', `Smallest app, min+gzip: UltraComponent ${sizes.library} B, JSX ${sizes.jsx} B.`);
 console.log(lines.join('\n'));
-if (jsonOut) writeFileSync(jsonOut, JSON.stringify({ vanilla, library }, null, 2));
+if (jsonOut) writeFileSync(jsonOut, JSON.stringify({ ...results, sizes }, null, 2));
