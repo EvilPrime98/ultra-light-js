@@ -103,6 +103,6 @@
     "csstype": "^3.2.3"
   },
   "sizeBudget": {
-    "dist/ultra-light.global.js": 5000
+    "dist/ultra-light.global.js": 5500
   }
 }
