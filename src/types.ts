@@ -102,6 +102,48 @@ export type AllHTMLAttributes = {
 
 export type CSSProperties = Properties<string | number>;
 
+/** An event of class `E` whose `currentTarget` is the element `T` the handler is attached to. */
+export type UltraTypedEvent<E extends Event, T extends EventTarget> = E & { readonly currentTarget: T };
+
+/** A function or `handleEvent` object receiving an {@link UltraTypedEvent}. */
+export type UltraEventListener<E extends Event, T extends EventTarget> =
+    | ((e: UltraTypedEvent<E, T>) => void)
+    | { handleEvent(e: UltraTypedEvent<E, T>): void };
+
+/** The `eventHandler` prop: one optional listener per `HTMLElementEventMap` key. */
+export type UltraEventHandlers<T extends HTMLElement = HTMLElement> = {
+    [K in keyof HTMLElementEventMap]?: UltraEventListener<HTMLElementEventMap[K], T>;
+};
+
+type HTMLWhitespace = ' ' | '\n' | '\t' | '\r';
+
+type TrimHTMLStart<S extends string> = S extends `${HTMLWhitespace}${infer Rest}`
+    ? TrimHTMLStart<Rest>
+    : S;
+
+type HTMLTagName<S extends string, Name extends string = ''> =
+    S extends `${infer Char}${infer Rest}`
+        ? Char extends HTMLWhitespace | '>' | '/'
+            ? Name
+            : HTMLTagName<Rest, `${Name}${Char}`>
+        : Name;
+
+/** The element type named by the first tag of an HTML literal, or `HTMLElement` if unknown. */
+export type UltraElementFromHTML<S extends string> =
+    TrimHTMLStart<S> extends `<${infer Source}`
+        ? Lowercase<HTMLTagName<Source>> extends infer Tag extends keyof HTMLElementTagNameMap
+            ? HTMLElementTagNameMap[Tag]
+            : HTMLElement
+        : HTMLElement;
+
+/** The element type rendered from a `component` prop of type `C`. */
+export type UltraElementOf<C> =
+    C extends string
+        ? UltraElementFromHTML<C>
+        : C extends HTMLElement
+            ? C
+            : HTMLElement;
+
 /**
  * Shared prop shape for ultra-light.js's custom elements (`UltraComponent`,
  * `UltraActivity`, `UltraLink`, and any custom ultraelement built on the same
@@ -109,11 +151,11 @@ export type CSSProperties = Properties<string | number>;
  * identity (e.g. `component` or `href`): event handlers, HTML attributes, styles,
  * class names, children, triggers, mount callbacks, and cleanup functions.
  */
-export interface UltraElementProps {
+export interface UltraElementProps<T extends HTMLElement = HTMLElement> {
     /**
      * Object containing the event handlers.
      */
-    eventHandler?: Partial<Record<keyof HTMLElementEventMap, EventListenerOrEventListenerObject>>;
+    eventHandler?: UltraEventHandlers<T>;
     /**
      * Object containing the HTML attributes.
      */
@@ -133,7 +175,7 @@ export interface UltraElementProps {
     /**
      * Array of trigger objects.
      */
-    trigger?: UltraTrigger[];
+    trigger?: UltraTrigger<T>[];
     /**
      * Array of functions that are called inmediately after the component is mounted.
      * May be async — a returned cleanup function is registered after the promise resolves.
@@ -142,7 +184,7 @@ export interface UltraElementProps {
      * disposed before the next frame, pending callbacks are skipped; a cleanup resolved
      * by an async callback after disposal runs immediately instead of being registered.
      */
-    onMount?: ((node: UltraLightElement) => void | UltraCleanupFunction | Promise<void | UltraCleanupFunction>)[];
+    onMount?: ((node: T & UltraLightElement) => void | UltraCleanupFunction | Promise<void | UltraCleanupFunction>)[];
     /**
      * Array of cleanup functions.
      */

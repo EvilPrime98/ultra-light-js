@@ -13,6 +13,11 @@ import {
     type IUltraCompStateStateful,
     type AllHTMLAttributes,
     type UltraElementProps,
+    type UltraElementOf,
+    type UltraElementFromHTML,
+    type UltraEventHandlers,
+    type UltraEventListener,
+    type UltraTypedEvent,
     type UltraErrorBoundaryProps,
     CSSProperties
 } from './types.js';
@@ -30,6 +35,11 @@ export type {
     IUltraCompStateStateful,
     UltraRenderableElement,
     UltraElementProps,
+    UltraElementOf,
+    UltraElementFromHTML,
+    UltraEventHandlers,
+    UltraEventListener,
+    UltraTypedEvent,
     UltraErrorBoundaryProps
 }
 
@@ -614,7 +624,7 @@ export function ultraNavigate({
  * step stays local to each caller.
  * @internal
  */
-function applyUltraElementProps(
+function applyUltraElementProps<T extends HTMLElement>(
     node: UltraLightElement,
     {
         eventHandler = {},
@@ -624,7 +634,7 @@ function applyUltraElementProps(
         trigger = [],
         onMount = [],
         cleanup = []
-    }: UltraElementProps,
+    }: UltraElementProps<T>,
     cleanupFunctions: UltraCleanupFunction[]
 ): void {
 
@@ -634,7 +644,7 @@ function applyUltraElementProps(
     });
 
     (Object.keys(eventHandler) as (keyof HTMLElementEventMap)[]).forEach((event: keyof HTMLElementEventMap) => {
-        const handler = eventHandler[event];
+        const handler = eventHandler[event] as EventListenerOrEventListenerObject | undefined;
         if (handler) {
             node.addEventListener(event, handler);
             cleanupFunctions.push(() => node.removeEventListener(event, handler));
@@ -670,7 +680,7 @@ function applyUltraElementProps(
             void (async () => {
                 if (disposed) return;
                 try {
-                    const result = fn(node);
+                    const result = fn(node as T & UltraLightElement);
                     const cleanupFn = result instanceof Promise ? await result : result;
                     if (!cleanupFn) return;
                     if (disposed) {
@@ -704,7 +714,7 @@ function applyUltraElementProps(
                         }
                     }
                     try {
-                        pendingCleanup = triggerFunction(node);
+                        pendingCleanup = triggerFunction(node as T & UltraLightElement);
                     } catch (error) {
                         console.error('triggerFunction:', error);
                     }
@@ -766,7 +776,7 @@ export function UltraLink({
      * This is useful for transitioning between pages with animations.
      */
     viewTransition?: boolean;
-} & UltraElementProps): UltraLightElement {
+} & UltraElementProps<HTMLAnchorElement>): UltraLightElement {
     if (!href) {
         console.warn('UltraLink: no href');
     }
@@ -908,7 +918,10 @@ export function UltraErrorBoundary({
  * @param props Object containing `component` plus the shared {@link UltraElementProps} (eventHandler, attributes, styles, className, children, trigger, onMount, cleanup).
  * @returns
  */
-export function UltraComponent({
+export function UltraComponent<
+    C extends UltraRenderableElement = UltraRenderableElement,
+    T extends HTMLElement = UltraElementOf<C>
+>({
     component,
     eventHandler = {},
     attributes = {},
@@ -922,8 +935,8 @@ export function UltraComponent({
     /**
      * The parent component to be rendered. It accepts children in plain HTML.
      */
-    component: UltraRenderableElement;
-} & UltraElementProps): UltraLightElement {
+    component: C;
+} & UltraElementProps<NoInfer<T>>): UltraLightElement {
 
     const node = parseHTMLString(component) as UltraLightElement;
 
@@ -965,7 +978,10 @@ export function UltraComponent({
  * @param props Object containing `component`, `mode`, `type`, plus the shared {@link UltraElementProps} (eventHandler, attributes, styles, className, children, trigger, onMount, cleanup).
  * @returns
  */
-export function UltraActivity({
+export function UltraActivity<
+    C extends UltraRenderableElement | UltraLightElement = UltraRenderableElement,
+    T extends HTMLElement = UltraElementOf<C>
+>({
     component,
     eventHandler = {},
     attributes = {},
@@ -981,7 +997,7 @@ export function UltraActivity({
     /**
      * The parent component to be rendered. It accepts children in plain HTML.
      */
-    component: UltraRenderableElement | UltraLightElement;
+    component: C;
     /**
      * Object containing the state and subscriber functions to control visibility.
      */
@@ -1000,7 +1016,7 @@ export function UltraActivity({
      * Type of activity (display or visibility). Default is 'display'.
      */
     type?: 'display' | 'visibility';
-} & UltraElementProps): UltraLightElement {
+} & UltraElementProps<NoInfer<T>>): UltraLightElement {
 
     const supportedTypes = ['display', 'visibility'];
 
