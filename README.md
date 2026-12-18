@@ -13,7 +13,7 @@ An ultra-lightweight and reactive mini framework for modern web development, wit
 - **Scoped CSS**
 - **Context API**
 - **Zero dependencies**
-- **Ultra lightweight** - Less than 5KB minified
+- **Ultra lightweight** - About 5KB minified and gzipped
 - **TypeScript** - Fully typed
 
 ## Installation
@@ -108,6 +108,13 @@ string-to-DOM primitive every factory funnels through. It runs under
 `happy-dom`, so the numbers are only meaningful as a **relative** before/after
 comparison of JS-side overhead — not as browser parity. CI runs `pnpm run
 bench` as a non-blocking job (`ci.yml`); a bench delta never fails a build.
+`src/tests/jsx.bench.tsx` compares `jsx` with hand-written `UltraComponent` calls
+that build the same DOM.
+
+`pnpm run bench:browser` runs in a real Chromium and compares vanilla DOM code,
+`UltraComponent` and JSX: timings, JS heap and bundle size. It fails when the three
+do not build the same DOM. Set `CHROME_PATH` to use an installed Chrome.
+
 
 ## API
 
@@ -203,6 +210,12 @@ unsub(); // unsubscribe
 ### ultraStyles(cssString)
 
 Creates automatically scoped styles. Returns a map of original class names to hashed class names.
+
+Only class names in selectors are renamed, including nested rules, at-rule blocks and `@scope`. Strings, comments, `url()` and declaration values stay as written. Escaped and non-ASCII names are keyed by the unescaped name: `.md\:flex` is `styles['md:flex']`.
+
+It is not a full CSS module: ids and `@keyframes` names stay global, and `:global()`, `@value` and `composes` are not supported.
+
+Each new CSS string adds its own `<style>` element to the document, in call order. Only the first has the id `ultra-styles`.
 ```javascript
 const styles = ultraStyles(`
   .container {
@@ -220,6 +233,42 @@ const Component = `<div class="${styles.container}">
   <h1 class="${styles.title}">Title</h1>
 </div>`;
 ```
+
+### Vite plugin: `ultraStyles` as CSS files
+
+The optional `ultra-light-js/vite` plugin turns static `ultraStyles` calls into virtual CSS modules, so their CSS goes through Vite's CSS pipeline and is bundled into cacheable files instead of being injected at runtime. It needs Vite 7 or later and has no options.
+
+```javascript
+// vite.config.js
+import { defineConfig } from 'vite';
+import { ultraStylesPlugin } from 'ultra-light-js/vite';
+
+export default defineConfig({
+  plugins: [ultraStylesPlugin()],
+});
+```
+
+Your code does not change: each call still returns an object keyed by your original class names.
+
+**Extracted:** calls to `ultraStyles` imported from `ultra-light-js` (renamed and namespace imports included) whose CSS is a string or template literal. `${...}` and variables must resolve to string or number `const`s in the same file.
+
+**Left on the runtime path**, with a build warning naming the file and line:
+
+- CSS that depends on runtime values, `let`/`var`, parameters or imported constants.
+- Calls that pass the `document` argument.
+- CSS with an `@import` of a local file, or CSS that Vite cannot process.
+- All calls when `css.transformer` is `'lightningcss'` or `css.modules` is `false`.
+- Calls where `css.modules.localsConvention` maps two class names to the same key.
+
+`ultraStyles2` is never extracted.
+
+**Differences from the runtime:**
+
+- Generated class names differ, and follow your `css.modules` settings. Ids and `@keyframes` names stay global, as at runtime.
+- CSS loads when its module loads, not on the first call, and its order follows import order. The cascade against other stylesheets can differ.
+- Relative `url()`s resolve from the source file and are hashed and bundled. A missing file fails the build.
+- `:global()`, `@value` and `composes` work as in CSS modules. The runtime does not support them.
+- As in any Vite CSS module, `@font-palette-values` rules are removed.
 
 ### ultraStyles2(cssObject, document?)
 
@@ -461,6 +510,102 @@ Inserts a component directly after a given application root element, outside of 
 // app: a CSS selector or an HTMLElement identifying the mount point
 ultraPortal('#app', '<div class="modal">Hello from a portal</div>');
 ```
+
+## JSX / TSX
+
+ultra-light.js ships an automatic JSX runtime. A JSX expression evaluates to a real DOM
+node, built with `UltraComponent`. There is no virtual DOM and no re-rendering: use
+`trigger` for updates.
+
+### Setup
+
+TypeScript (`.tsx`), in `tsconfig.json`:
+```json
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "ultra-light-js"
+  }
+}
+```
+
+Vite projects with `.jsx` files, in `vite.config.js`:
+```javascript
+export default defineConfig({
+  esbuild: { jsx: 'automatic', jsxImportSource: 'ultra-light-js' }
+});
+```
+
+### Usage
+
+```jsx
+import { ultraState } from 'ultra-light-js';
+
+export function Counter() {
+  const [getCount, setCount, subscribeToCount] = ultraState(0);
+
+  return (
+    <div className="counter">
+      <h1 trigger={[{
+        subscriber: subscribeToCount,
+        triggerFunction: ($h1) => { $h1.textContent = String(getCount()); }
+      }]}>{getCount()}</h1>
+      <button onClick={() => setCount(getCount() + 1)}>Increase</button>
+    </div>
+  );
+}
+
+document.body.appendChild(<Counter />);
+```
+
+### Rules
+
+- `{getCount()}` is evaluated once. To keep it current, pass a function (`{() => getCount()}`) or add a `trigger`.
+- `on<Event>` props attach listeners. The event name is the prop without `on`, lowercased
+  (`onKeydown`, `onDblclick`).
+- `className` / `class` take a space separated string or an array. `style` takes an object or a string.
+- `trigger`, `onMount` and `cleanup` work as in `UltraComponent`.
+- Other props are set as attributes. `value`, `checked`, `selected` and `muted` also set the DOM property.
+- Strings are inserted as text, never parsed as HTML. Arrays are flattened; `null`, `undefined`
+  and booleans render nothing.
+- Function components receive their props as written.
+- `<>...</>` returns a `DocumentFragment`, although TypeScript types every JSX expression as
+  `UltraLightElement`.
+- SVG tags are recognised by name. `<a>` is always an HTML anchor, even inside `<svg>`.
+
+### Reactive bindings
+
+A function child or a function attribute value (other than `on<Event>`, `children`, `trigger`,
+`onMount` and `cleanup`) runs again whenever an `ultraState` it read changes.
+The binding stops when the node is cleaned up.
+
+```jsx
+const [getCount, setCount] = ultraState(0);
+
+<button className={() => (getCount() > 3 ? 'hot' : 'cold')} onClick={() => setCount(getCount() + 1)}>
+  Clicked {() => getCount()} times
+</button>
+```
+
+`ultraEffect(fn)` runs `fn` now and after each change of a state that it read. It returns a cleanup function.
+`ultraList(parent, items, key, render)` keeps the children of `parent` in step with `items()`,
+reusing the node of each key. `ultraDispose(node)` runs the cleanups of a node and of everything below it.
+
+### The rest of the API
+
+| API | In JSX |
+| --- | --- |
+| `UltraLink` | `<UltraLink href="/about">About</UltraLink>` |
+| `UltraActivity` | `<UltraActivity component={<div />} mode={mode}>...</UltraActivity>` |
+| `UltraRouter` | `<UltraRouter routes={[{ path: '/', component: () => <Home /> }]} />` |
+| `UltraFragment` | `<>...</>` or `<UltraFragment>...</UltraFragment>` |
+| `UltraErrorBoundary` | `<UltraErrorBoundary factories={() => <Risky />} fallback={error => <p>{String(error)}</p>} />` |
+| `ultraPortal`, `ultraReplaceChildren` | Pass JSX as arguments: `ultraPortal('#app', <Modal />)` |
+| `ultraStyles`, `ultraStyles2` | `className={styles.card}` |
+| State, context, query and navigation functions | Unchanged |
+
+`UltraErrorBoundary` takes factories, not children: children are built before the boundary
+runs, so it could not catch their errors.
 
 ## Rendering lists
 

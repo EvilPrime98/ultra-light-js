@@ -31,6 +31,70 @@ describe('Components', () => {
     const nextFrame = (): Promise<void> =>
         new Promise(resolve => happyWindow.requestAnimationFrame(() => resolve()));
 
+    suite('parseHTMLString template cache', () => {
+
+        const doc = document as unknown as Document;
+
+        it('returns distinct nodes for the same markup', () => {
+            const a = parseHTMLString('<ul><li>x</li></ul>', doc) as HTMLElement;
+            const b = parseHTMLString('<ul><li>x</li></ul>', doc) as HTMLElement;
+            expect(a).not.toBe(b);
+            expect(a.outerHTML).toBe(b.outerHTML);
+        });
+
+        it('does not leak mutations into later results', () => {
+            const a = parseHTMLString('<p class="k">t</p>', doc) as HTMLElement;
+            a.className = 'changed';
+            a.appendChild(doc.createElement('b'));
+            const b = parseHTMLString('<p class="k">t</p>', doc) as HTMLElement;
+            expect(b.outerHTML).toBe('<p class="k">t</p>');
+        });
+
+        it('parses table parts through the cache like the native parser', () => {
+            parseHTMLString('<tr></tr>', doc);
+            const tr = parseHTMLString('<tr></tr>', doc) as HTMLElement;
+            expect(tr.tagName.toLowerCase()).toBe('tr');
+        });
+
+        it.each([
+            '<input value="a">',
+            '<textarea>t</textarea>',
+            '<div id="x"></div>',
+            '<button onclick="f()"></button>',
+            '<my-el></my-el>',
+        ])('bypasses the cache for %s', markup => {
+            const first = parseHTMLString(markup, doc) as HTMLElement;
+            const second = parseHTMLString(markup, doc) as HTMLElement;
+            expect(first).not.toBe(second);
+            expect(first.outerHTML).toBe(second.outerHTML);
+        });
+
+        it('skips caching for long markup but still parses it', () => {
+            const long = `<div>${'x'.repeat(300)}</div>`;
+            const a = parseHTMLString(long, doc) as HTMLElement;
+            const b = parseHTMLString(long, doc) as HTMLElement;
+            expect(a).not.toBe(b);
+            expect(a.textContent).toHaveLength(300);
+        });
+
+        it('evicts old entries past the bound and refreshes recent ones', () => {
+            for (let i = 0; i < 200; i++) parseHTMLString(`<i class="e${i}"></i>`, doc);
+            const again = parseHTMLString('<i class="e0"></i>', doc) as HTMLElement;
+            expect(again.outerHTML).toBe('<i class="e0"></i>');
+            const recent = parseHTMLString('<i class="e199"></i>', doc) as HTMLElement;
+            expect(recent.outerHTML).toBe('<i class="e199"></i>');
+        });
+
+        it('isolates the cache per document', () => {
+            const other = new Window().document as unknown as Document;
+            const a = parseHTMLString('<span>iso</span>', doc) as HTMLElement;
+            const b = parseHTMLString('<span>iso</span>', other) as HTMLElement;
+            expect(a.ownerDocument).toBe(doc);
+            expect(b.ownerDocument).toBe(other);
+        });
+
+    }, time_out);
+
     suite('parseHTMLString', () => {
 
         it('should return (null) from an empty HTML string', () => {
@@ -124,6 +188,25 @@ describe('Components', () => {
             );
             expect($circle).toBeInstanceOf(window.SVGElement);
             expect(($circle as Element)?.tagName.toLowerCase()).toBe('circle');
+        });
+
+        it.each([
+            'clipPath', 'linearGradient', 'radialGradient', 'animateMotion', 'feBlend',
+            'foreignObject', 'textPath', 'desc', 'metadata',
+        ])('should create <%s> in the SVG namespace with its casing intact', (tag) => {
+            const $el = parseHTMLString(
+                `<${tag}></${tag}>`,
+                document as unknown as Document
+            ) as Element;
+
+            expect($el.namespaceURI).toBe('http://www.w3.org/2000/svg');
+            expect($el.tagName).toBe(tag);
+        });
+
+        it('should still match a capitalised SVG tag through the lowercase fallback', () => {
+            const $el = parseHTMLString('<Circle></Circle>', document as unknown as Document) as Element;
+
+            expect($el.namespaceURI).toBe('http://www.w3.org/2000/svg');
         });
 
         it('should return a valid HTMLElement from an HTMLElement node', () => {
@@ -1445,6 +1528,21 @@ describe('Components', () => {
         it('should default children to an empty array', () => {
             const link = UltraLink({ href: '/home' });
             expect(link.children.length).toBe(0);
+        });
+
+        it('should report a navigation failure under its own name', () => {
+            happyWindow.history.pushState({}, '', '/err-start');
+            const link = UltraLink({ href: '/err-dest' });
+            const pushSpy = vi.spyOn(window.history, 'pushState').mockImplementation(() => {
+                throw new Error('blocked');
+            });
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            link.click();
+
+            expect(errorSpy).toHaveBeenCalledWith('UltraLink: Navigation error:', expect.any(Error));
+            pushSpy.mockRestore();
+            errorSpy.mockRestore();
         });
 
         it('should attach event handlers to the anchor element', () => {

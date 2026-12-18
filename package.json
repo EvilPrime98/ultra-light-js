@@ -1,6 +1,6 @@
 {
   "name": "ultra-light-js",
-  "version": "1.6.1",
+  "version": "1.8.0",
   "description": "A lightweight JavaScript framework for building reactive, state-management, and SPA applications.",
   "type": "module",
   "main": "./dist/ultra-light.js",
@@ -16,6 +16,18 @@
     ".": {
       "types": "./dist/ultra-light.d.ts",
       "import": "./dist/ultra-light.js"
+    },
+    "./jsx-runtime": {
+      "types": "./dist/jsx-runtime.d.ts",
+      "import": "./dist/jsx-runtime.js"
+    },
+    "./jsx-dev-runtime": {
+      "types": "./dist/jsx-dev-runtime.d.ts",
+      "import": "./dist/jsx-dev-runtime.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "import": "./dist/vite.js"
     }
   },
   "files": [
@@ -31,6 +43,7 @@
     "prepare": "pnpm run build",
     "prepublishOnly": "pnpm run build",
     "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.typecheck.json",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "bench": "vitest bench --run",
@@ -38,7 +51,9 @@
     "test:components": "vitest watch --disableConsoleIntercept ./src/tests/components.spec.ts",
     "changeset": "changeset",
     "version-packages": "changeset version",
-    "release": "changeset publish"
+    "release": "changeset publish",
+    "size": "node scripts/check-size.mjs",
+    "bench:browser": "vite build -c vite.global.config.ts && node bench/browser/run.mjs"
   },
   "keywords": [
     "framework",
@@ -62,6 +77,14 @@
     "url": "https://github.com/EvilPrime98/ultra-light-js/issues"
   },
   "homepage": "https://github.com/EvilPrime98/ultra-light-js#readme",
+  "peerDependencies": {
+    "vite": ">=7.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@changesets/cli": "^2.31.0",
     "@eslint/js": "^10.0.1",
@@ -70,6 +93,7 @@
     "globals": "^17.3.0",
     "happy-dom": "^20.8.3",
     "linkedom": "^0.18.12",
+    "playwright-core": "^1.65.0",
     "typescript": "^5.0.0",
     "typescript-eslint": "^8.56.1",
     "vite": "^7.2.4",
@@ -77,5 +101,8 @@
   },
   "dependencies": {
     "csstype": "^3.2.3"
+  },
+  "sizeBudget": {
+    "dist/ultra-light.global.js": 5500
   }
 }

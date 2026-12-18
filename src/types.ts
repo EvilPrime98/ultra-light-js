@@ -53,10 +53,6 @@ export interface UltraTrigger<T = HTMLElement> {
     defer?: boolean;
 }
 
-export function hasCleanup(element: HTMLElement | Node): element is UltraLightElement {
-    return '_cleanup' in element;
-}
-
 export interface UltraLightAnchor extends HTMLAnchorElement {
     _cleanup?: UltraCleanupFunction;
 }

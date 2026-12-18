@@ -941,6 +941,11 @@ describe('hooks', () => {
 
     }, time_out);
 
+    /** Every `<style>` the library injected into `document`, in cascade order. */
+    const styleElements = (): HTMLStyleElement[] =>
+        Array.from(document.querySelectorAll('style') as ArrayLike<HTMLStyleElement>);
+    const injectedCSS = (): string => styleElements().map(el => el.textContent).join('');
+
     suite('ultraStyles', () => {
 
         it('should return an empty object for invalid input', () => {
@@ -949,6 +954,59 @@ describe('hooks', () => {
             // @ts-expect-error: testing invalid input
             expect(ultraStyles(123, document)).toEqual({});
             expect(ultraStyles('', document)).toEqual({});
+        });
+
+        const inject = (css: string): { styles: Record<string, string>; output: string; hash: string } => {
+            const styles = ultraStyles(css, document);
+            const output = styleElements()[styleElements().length - 1]!.textContent;
+            const hash = Object.values(styles)[0]?.split('_').pop() ?? '';
+            return { styles, output, hash };
+        };
+
+        it.each([
+            ['BEM modifiers', '.card {} .card--on {} .card__title {}', ['card', 'card--on', 'card__title']],
+            ['a shared prefix', '.btn {} .btn-primary {}', ['btn', 'btn-primary']],
+            ['non-ASCII names', '.título {} .名 {}', ['título', '名']],
+            ['escaped names', String.raw`.w-1\/2 {} .md\:flex:hover {} .\31 0 {}`, ['10', 'w-1/2', 'md:flex']],
+            ['an invalid code point escape', String.raw`.a\110000 {}`, ['a\uFFFD']],
+            ['grouped and compound selectors', '.a,.b.c>.d:not(.e){}', ['a', 'b', 'c', 'd', 'e']],
+            ['nested rules', '.a { color: red; & .b { top: 0 } .c & {} }', ['a', 'b', 'c']],
+            ['at-rule blocks', '@media (width > 1.5px) { .a {} } @layer x { .b {} }', ['a', 'b']],
+            ['@scope', '@scope (.a) to (.b) { .c {} }', ['a', 'b', 'c']],
+        ])('should scope %s', (_label, css, names) => {
+            const { styles, output, hash } = inject(css);
+            expect(Object.keys(styles)).toEqual(names);
+            names.forEach(name => expect(styles[name]).toBe(`${name}_${hash}`));
+            expect(output.split(`_${hash}`)).toHaveLength(names.length + 1);
+        });
+
+        it('should append the hash to the escaped selector text', () => {
+            const { output, hash } = inject(String.raw`.md\:grid {}`);
+            expect(output).toBe(String.raw`.md\:grid` + `_${hash} {}`);
+        });
+
+        it.each([
+            ['url()', '.com {} .a { background: url(https://a.com/i.png) }'],
+            ['an unquoted data: url()', '.png {} .a { background: url(data:image/png;base64,x.png) }'],
+            ['a string', '.png {} .a::after { content: "file.png {" }'],
+            ['a comment', '/* .note { } */ .a {}'],
+            ['a comment before an at-rule', '/* x */ @layer base.reset { .a {} }'],
+            ['@import', '@import url(https://a.com/x.css); .a {}'],
+            ['@font-face', '@font-face { src: url("https://a.test/f.woff2") } .a {}'],
+            ['@namespace', '@namespace svg url(http://www.w3.org/2000/svg); .a {}'],
+            ['a declaration value', '.a { --x: foo.bar; margin: .5em } .b { --y: a.c }'],
+            ['a keyframe percentage', '@keyframes k { 12.5% { top: 0 } .5% { top: 1px } } .a {}'],
+            ['an attribute value', '.a[href$=".pdf"] {}'],
+        ])('should not rename dotted text in %s', (_label, css) => {
+            const { styles, output, hash } = inject(css);
+            const scoped = Object.keys(styles).reduce(
+                (result, name) => result.replace(new RegExp(`\\.${name}(?=[ [:{])`), `.${name}_${hash}`), css);
+            expect(output).toBe(scoped);
+        });
+
+        it('should keep unterminated strings and comments as written', () => {
+            expect(Object.keys(inject('.a {} .b { content: "x.y').styles)).toEqual(['a', 'b']);
+            expect(Object.keys(inject('.c {} /* .d {}').styles)).toEqual(['c']);
         });
 
         it('should return a map of class names to hashed class names', () => {
@@ -993,25 +1051,45 @@ describe('hooks', () => {
 
         it('should write the scoped CSS into the style element', () => {
             const styles = ultraStyles('.scoped { color: purple; }', document);
-            const styleEl = document.getElementById('ultra-styles') as HTMLStyleElement;
-            expect(styleEl.textContent).toContain(styles['scoped']);
+            expect(injectedCSS()).toContain(styles['scoped']);
         });
 
         it('should not duplicate styles for the same CSS string', () => {
             const css = '.nodupe { color: pink; }';
             ultraStyles(css, document);
             ultraStyles(css, document);
-            const styleEl = document.getElementById('ultra-styles') as HTMLStyleElement;
-            const count = (styleEl.textContent?.match(/\.nodupe_/g) ?? []).length;
+            const count = (injectedCSS().match(/\.nodupe_/g) ?? []).length;
             expect(count).toBe(1);
         });
 
         it('should not include the original unscoped class name in the injected CSS', () => {
             const styles = ultraStyles('.original { color: orange; }', document);
-            const styleEl = document.getElementById('ultra-styles') as HTMLStyleElement;
             const hashedClass = styles['original'];
-            expect(styleEl.textContent).toContain(`.${hashedClass}`);
-            expect(styleEl.textContent).not.toMatch(/\.original\b(?!_)/);
+            expect(injectedCSS()).toContain(`.${hashedClass}`);
+            expect(injectedCSS()).not.toMatch(/\.original\b(?!_)/);
+        });
+
+        it('should not backtrack across comments in a statement without a block', () => {
+            const start = performance.now();
+            ultraStyles(`.a { x: .y ${'/**/'.repeat(40)}; }`, document);
+            expect(performance.now() - start).toBeLessThan(1000);
+        });
+
+        it('should inject into every document that uses the same CSS', () => {
+            const otherDoc = new Window().document as unknown as Document;
+            const styles = ultraStyles('.twodocs {}', document);
+            expect(ultraStyles('.twodocs {}', otherDoc)).toEqual(styles);
+            expect(otherDoc.getElementById('ultra-styles')?.textContent).toContain(styles['twodocs']);
+        });
+
+        it('should add one style element per call, in call order', () => {
+            const before = styleElements().length;
+            ultraStyles('.first {}', document);
+            document.head.appendChild(document.createElement('meta'));
+            ultraStyles('.second {}', document);
+            const added = styleElements().slice(before).map(el => el.textContent);
+            expect(added).toEqual([expect.stringContaining('.first_'), expect.stringContaining('.second_')]);
+            expect(styleElements()[styleElements().length - 1]!.previousElementSibling?.tagName).toBe('STYLE');
         });
 
     }, time_out);
@@ -1078,25 +1156,50 @@ describe('hooks', () => {
 
         it('should write the scoped CSS into the style element', () => {
             const styles = ultraStyles2({ scoped: { color: 'purple' } }, document);
-            const styleEl = document.getElementById('ultra-styles') as HTMLStyleElement;
-            expect(styleEl.textContent).toContain(styles['scoped']);
+            expect(injectedCSS()).toContain(styles['scoped']);
         });
 
         it('should not duplicate styles for the same CSS string', () => {
             const css = { nodupe2: { color: 'pink' } };
             ultraStyles2(css, document);
             ultraStyles2(css, document);
-            const styleEl = document.getElementById('ultra-styles') as HTMLStyleElement;
-            const count = (styleEl.textContent?.match(/\.nodupe2_/g) ?? []).length;
+            const count = (injectedCSS().match(/\.nodupe2_/g) ?? []).length;
             expect(count).toBe(1);
+        });
+
+        it('should memoize frozen objects by identity and add one style element', () => {
+            const css = Object.freeze({ frozenbox: Object.freeze({ color: 'teal' }) });
+            const before = styleElements().length;
+            const first = ultraStyles2(css, document);
+            const stringify = vi.spyOn(JSON, 'stringify');
+            const second = ultraStyles2(css, document);
+            expect(stringify).not.toHaveBeenCalled();
+            stringify.mockRestore();
+            expect(second).toBe(first);
+            expect(styleElements().length - before).toBe(1);
+        });
+
+        it('should not return stale classes when a mutable object is mutated', () => {
+            const css: Record<string, Record<string, string>> = { mutable: { color: 'red' } };
+            const first = ultraStyles2(css, document);
+            css.mutable = { color: 'blue' };
+            const second = ultraStyles2(css, document);
+            expect(second.mutable).not.toBe(first.mutable);
+        });
+
+        it('should give each document its own style element for a frozen object', () => {
+            const css = Object.freeze({ multidoc: Object.freeze({ color: 'navy' }) });
+            const otherDoc = new Window().document as unknown as Document;
+            ultraStyles2(css, document);
+            ultraStyles2(css, otherDoc);
+            expect(otherDoc.getElementById('ultra-styles')?.tagName.toLowerCase()).toBe('style');
         });
 
         it('should not include the original unscoped class name in the injected CSS', () => {
             const styles = ultraStyles2({ original: { color: 'orange' } }, document);
-            const styleEl = document.getElementById('ultra-styles') as HTMLStyleElement;
             const hashedClass = styles['original'];
-            expect(styleEl.textContent).toContain(`.${hashedClass}`);
-            expect(styleEl.textContent).not.toMatch(/\.original\b(?!_)/);
+            expect(injectedCSS()).toContain(`.${hashedClass}`);
+            expect(injectedCSS()).not.toMatch(/\.original\b(?!_)/);
         });
 
     }, time_out);

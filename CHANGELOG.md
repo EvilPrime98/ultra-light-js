@@ -1,5 +1,33 @@
 # ultra-light-js
 
+## 1.8.0
+
+### Minor Changes
+
+- dc39d31: Add JSX/TSX support through the automatic runtime (`ultra-light-js/jsx-runtime` and `ultra-light-js/jsx-dev-runtime`).
+
+### Patch Changes
+
+- 041743c: Create camelCase SVG tags such as `clipPath`, `linearGradient` and `feBlend` in the SVG namespace when parsed from an HTML string. `desc`, `foreignObject`, `metadata` and `textPath` are now treated as SVG tags too, from strings and in JSX.
+
+## 1.7.0
+
+### Minor Changes
+
+- d29d08e: Add the `ultra-light-js/vite` plugin, which extracts static `ultraStyles` calls into virtual CSS modules. Vite 7+ is an optional peer dependency.
+
+## 1.6.3
+
+### Patch Changes
+
+- cf76cb5: perf: cache parsed markup per document in `parseHTMLString` and memoize frozen objects by identity in `ultraStyles2`.
+
+## 1.6.2
+
+### Patch Changes
+
+- f0b8605: Performance: `ultraStyles` no longer rescans and rewrites the whole `#ultra-styles` stylesheet on every new CSS string (about 6x faster injection under happy-dom). Adds hot-path benchmarks and a min+gzip size budget check in CI. No public API change.
+
 ## 1.6.1
 
 ### Patch Changes

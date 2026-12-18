@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.eslint.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": ["src/*.ts", "src/tests/jsx.spec.tsx"]
+}
