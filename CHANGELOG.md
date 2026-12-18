@@ -1,5 +1,45 @@
 # ultra-light-js
 
+## 1.9.0
+
+### Minor Changes
+
+- 4aa1412: Add reactive bindings to JSX and the `ultraEffect`, `ultraList` and `ultraDispose` exports.
+
+  - A function child or attribute value in JSX (`{() => count()}`) updates when the states it reads change.
+  - Cleanup of nodes is centralised in `ultraDispose`.
+  - `UltraLink` no longer intercepts modified, non-primary, `target` or cross-origin clicks.
+  - `matchRoute` decodes URI-encoded route params.
+  - The undocumented `hasCleanup` export is removed from `types`.
+
+- 2af86b1: Typed `eventHandler`, `trigger` and `onMount` props.
+
+  - Each handler receives the event class for its key, with `e.currentTarget` narrowed to the rendered element, so `e.currentTarget.value` needs no assertion. `trigger` and `onMount` receive the same element type. `e.target` stays `EventTarget | null`.
+  - The element type comes from `component` (the first tag of an HTML string literal, or the type of a passed element), else `HTMLElement`. Override it with `UltraComponent<string, HTMLInputElement>(...)`. `UltraLink` uses `HTMLAnchorElement`.
+  - New exported types: `UltraEventHandlers`, `UltraEventListener`, `UltraTypedEvent`, `UltraElementOf`, `UltraElementFromHTML`. `UltraElementProps` is now generic.
+
+  Type-level compatibility: handlers typed against `Event` are still accepted. Code that reads a handler out of `UltraElementProps['eventHandler']` and passes it to `addEventListener` now needs a cast. Type-checking requires TypeScript 5.4 or later (`NoInfer`).
+
+### Patch Changes
+
+- 54780d5: Fix `ultraStyles` renaming text that is not a class selector (#62).
+
+  - `.card` no longer corrupts `.card--on`, and `.btn` no longer corrupts `.btn-primary`.
+  - Strings, comments, `url()`, `@import`, `@namespace` and declaration values are left as written.
+  - `ultraStyles` and `ultraStyles2` inject into every `Document` that uses the same CSS, not only the first.
+  - Both add one `<style>` element per call, so injection time no longer grows with the square of the number of calls. Only the first element has the id `ultra-styles`.
+  - Escaped and non-ASCII class names work, keyed by the unescaped name (`.md\:flex` is `md:flex`).
+  - The Vite plugin emits less JavaScript per extracted class.
+  - Console warnings and error messages are shorter. The text of some thrown errors changed (`ultraCompState`, `ultraPortal`).
+
+  The generated CSS and the returned keys change for the affected inputs. The browser bundle size is about the same (within 10 B min+gzip).
+
+- 5a69264: Improve the `parseHTMLString` parse cache (#32).
+
+  - Markup with `id`, `data-id`, inline handlers, form controls or custom elements is now cached too.
+  - A copy is stored only when the same string is parsed a second time, so markup that never repeats costs less.
+  - The cache holds up to 256 strings of up to 1024 characters per document (was 64 of 256).
+
 ## 1.8.0
 
 ### Minor Changes
