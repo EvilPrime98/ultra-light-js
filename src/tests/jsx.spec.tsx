@@ -110,7 +110,7 @@ describe('JSX', () => {
 
     it('warns about unsupported children', () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        const node = <p>{(() => 1) as unknown as string}</p>;
+        const node = <p>{{} as unknown as string}</p>;
         expect(node.childNodes).toHaveLength(0);
         expect(warn).toHaveBeenCalledOnce();
         warn.mockRestore();

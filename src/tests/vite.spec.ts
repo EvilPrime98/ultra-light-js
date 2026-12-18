@@ -178,6 +178,33 @@ describe('ultraStylesPlugin: scoping', () => {
         }
     );
 
+    it('calls the user getJSON for user modules only', async () => {
+        const files: string[] = [];
+        const { result } = await bundle(
+            {
+                'main.js': IMPORT + `import user from './user.module.css';
+                    window.result = [ultraStyles('.a {}'), user];`,
+                'user.module.css': '.u {}',
+            },
+            { modules: { getJSON: file => { files.push(file); } } }
+        );
+        const [styles, user] = result as Record<string, string>[];
+        expect(styles!.a).toMatch(/^_a_/);
+        expect(user!.u).toMatch(/^_u_/);
+        expect(files.map(file => file.split(/[\\/]/).pop())).toEqual(['user.module.css']);
+    });
+
+    it.each([
+        ['scopeBehaviour global', { scopeBehaviour: 'global' }],
+        ['globalModulePaths', { globalModulePaths: [/ultra-/] }],
+    ] as const)('keys the object by original class names with %s', async (_name, modules) => {
+        const { result } = await bundle(
+            { 'main.js': IMPORT + `window.result = ultraStyles('.a {} .b {}');` },
+            { modules: { ...modules } }
+        );
+        expect(Object.keys(result as object)).toEqual(['a', 'b']);
+    });
+
     it('applies the css.modules settings to class names', async () => {
         const { result } = await bundle(
             { 'main.js': IMPORT + `window.result = ultraStyles('.a {}');` },
