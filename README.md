@@ -539,7 +539,7 @@ document.body.appendChild(<Counter />);
 
 ### Rules
 
-- `{getCount()}` is evaluated once. To keep it current, add a `trigger`.
+- `{getCount()}` is evaluated once. To keep it current, pass a function (`{() => getCount()}`) or add a `trigger`.
 - `on<Event>` props attach listeners. The event name is the prop without `on`, lowercased
   (`onKeydown`, `onDblclick`).
 - `className` / `class` take a space separated string or an array. `style` takes an object or a string.
@@ -551,6 +551,24 @@ document.body.appendChild(<Counter />);
 - `<>...</>` returns a `DocumentFragment`, although TypeScript types every JSX expression as
   `UltraLightElement`.
 - SVG tags are recognised by name. `<a>` is always an HTML anchor, even inside `<svg>`.
+
+### Reactive bindings
+
+A function child or a function attribute value (other than `on<Event>`, `children`, `trigger`,
+`onMount` and `cleanup`) runs again whenever an `ultraState` it read changes.
+The binding stops when the node is cleaned up.
+
+```jsx
+const [getCount, setCount] = ultraState(0);
+
+<button className={() => (getCount() > 3 ? 'hot' : 'cold')} onClick={() => setCount(getCount() + 1)}>
+  Clicked {() => getCount()} times
+</button>
+```
+
+`ultraEffect(fn)` runs `fn` now and after each change of a state that it read. It returns a cleanup function.
+`ultraList(parent, items, key, render)` keeps the children of `parent` in step with `items()`,
+reusing the node of each key. `ultraDispose(node)` runs the cleanups of a node and of everything below it.
 
 ### The rest of the API
 

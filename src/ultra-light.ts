@@ -8,7 +8,6 @@ import {
     type UltraLightElement,
     type UltraLightAnchor,
     type UltraLightDiv,
-    hasCleanup,
     type UltraRenderableElement,
     type UltraCompStateResult,
     type IUltraCompStateStateful,
@@ -137,6 +136,57 @@ export function parseHTMLString(
     return node;
 }
 
+function toChild(child: string | Node): Node | null {
+    if (typeof child !== 'string') return child;
+    if (!child.includes('<') || !TAG_REGEX.test(child.trim())) return document.createTextNode(child);
+    const first = parseHTMLString(child);
+    if (!first || !/>\s*</.test(child)) return first;
+    const host = getTemplateHost(document);
+    host.innerHTML = child.trim();
+    const node = host.content.childElementCount > 1 ? document.importNode(host.content, true) : first;
+    host.innerHTML = '';
+    return node;
+}
+
+/** Runs the cleanups of `node` and of everything below it. Safe to call twice. */
+export function ultraDispose(node: Node): void {
+    const own = (node as UltraLightElement)._cleanup;
+    if (own) void own();
+    else disposeChildren(node);
+}
+
+/**
+ * Disposes the children of `node`. Walks with `nextSibling` rather than
+ * `childNodes.forEach` to avoid a NodeList allocation per level, and only
+ * descends into elements and fragments: text and comment nodes have no
+ * children, but they can carry their own `_cleanup` (JSX bound text).
+ * @internal
+ */
+function disposeChildren(node: Node): void {
+    let next: ChildNode | null;
+    // Read nextSibling before disposing: a cleanup may remove its own node.
+    for (let child = node.firstChild; child; child = next) {
+        next = child.nextSibling;
+        if ((child as UltraLightElement)._cleanup) ultraDispose(child);
+        else if (child.nodeType === 1 || child.nodeType === 11) disposeChildren(child);
+    }
+}
+
+function setCleanup(node: UltraLightElement, fns: UltraCleanupFunction[], source: string): void {
+    const previous = node._cleanup;
+    if (previous) fns.unshift(previous);
+    node._cleanup = () => {
+        fns.splice(0).forEach(fn => {
+            try {
+                void fn();
+            } catch (error) {
+                console.error(source, error);
+            }
+        });
+        disposeChildren(node);
+    };
+}
+
 function stableHash(str: string): string {
     let hash = 0;
     for (let i = 0; i < str.length; i++) {
@@ -153,6 +203,73 @@ function deepFreeze<T>(obj: T): T {
 }
 
 let activeScope: UltraCleanupFunction[] | null = null;
+
+let tracker: Set<Set<(value: never) => void>> | null = null;
+
+/**
+ * Runs `fn` now and again whenever a state that it read changes.
+ */
+export function ultraEffect(fn: () => void): UltraCleanupFunction {
+    let deps: NonNullable<typeof tracker> = new Set();
+    let stopped = false;
+    const run = (): void => {
+        if (stopped) return;
+        const previous = tracker;
+        const next: NonNullable<typeof tracker> = tracker = new Set();
+        try {
+            fn();
+        } catch (error) {
+            console.error('ultraEffect:', error);
+        } finally {
+            tracker = previous;
+        }
+        // Keep existing entries in place: re-adding during a notify would revisit them.
+        deps.forEach(dep => next.has(dep) || dep.delete(run));
+        next.forEach(dep => dep.add(run));
+        deps = next;
+    };
+    const stop = (): void => {
+        stopped = true;
+        deps.forEach(dep => dep.delete(run));
+    };
+    run();
+    registerInScope(stop);
+    return stop;
+}
+
+/**
+ * Keeps the children of `parent` in step with `items`, reusing the node of each key.
+ */
+export function ultraList<T>(
+    parent: Node,
+    items: () => readonly T[],
+    key: (item: T) => unknown,
+    render: (item: T) => Node
+): UltraCleanupFunction {
+    let rows = new Map<unknown, ChildNode>();
+    return ultraEffect(() => {
+        const list = items();
+        const next = new Map<unknown, ChildNode>();
+        const outer = tracker;
+        tracker = null;
+        list.forEach(item => {
+            const id = key(item);
+            next.set(id, rows.get(id) ?? render(item) as ChildNode);
+        });
+        tracker = outer;
+        rows.forEach((node, id) => {
+            if (next.has(id)) return;
+            ultraDispose(node);
+            node.remove();
+        });
+        let cursor = parent.firstChild;
+        next.forEach(node => {
+            if (node === cursor) cursor = node.nextSibling;
+            else parent.insertBefore(node, cursor);
+        });
+        rows = next;
+    });
+}
 
 function registerInScope(unsub: UltraCleanupFunction): void {
     if (activeScope) activeScope.push(unsub);
@@ -206,16 +323,13 @@ export function ultraState<T>(initialValue: T, freeze = false): [
         console.warn('ultraState: no initialValue');
     }
 
-    const maybeFreeze = (v: T): T =>
-        (freeze && typeof v === 'object' && v !== null) ? deepFreeze(v) : v;
-
-    let value = maybeFreeze(initialValue);
+    let value = freeze ? deepFreeze(initialValue) : initialValue;
 
     const subscribers = new Set<(value: T) => void>();
 
     const setValue = (newValue: T): void => {
         if (typeof value !== 'object' && value === newValue) return;
-        value = maybeFreeze(newValue);
+        value = freeze ? deepFreeze(newValue) : newValue;
         subscribers.forEach(fn => {
             try {
                 fn(value);
@@ -233,7 +347,10 @@ export function ultraState<T>(initialValue: T, freeze = false): [
     };
 
     return [
-        () => value,
+        () => {
+            tracker?.add(subscribers);
+            return value;
+        },
         setValue,
         subscribe
     ];
@@ -339,7 +456,9 @@ function matchRoute(routePath: string, currentPath: string): UltraRouteMatch {
     const params: Record<string, string> = {};
     for (let i = 0; i < routeParts.length; i++) {
         if (routeParts[i]!.startsWith(':')) {
-            params[routeParts[i]!.slice(1)] = pathParts[i]!;
+            let part = pathParts[i]!;
+            try { part = decodeURIComponent(part); } catch { /* malformed escape: keep raw */ }
+            params[routeParts[i]!.slice(1)] = part;
         } else if (routeParts[i] !== pathParts[i]) {
             return { matched: false, params: {} };
         }
@@ -598,11 +717,10 @@ function applyUltraElementProps(
                 const subscribers = Array.isArray(subscriber) ? subscriber : [subscriber];
                 subscribers.forEach(sub => {
                     const unsubscribe = sub(callback);
-                    if (unsubscribe) {
-                        cleanupFunctions.push(unsubscribe);
-                    }
+                    if (unsubscribe) cleanupFunctions.push(unsubscribe);
                 });
-
+                // Each entry runs in its own try/catch in setCleanup, so one
+                // throwing unsubscribe does not skip the pending cleanup.
                 cleanupFunctions.push(() => pendingCleanup?.());
             } catch (error) {
                 console.error('trigger:', error);
@@ -657,7 +775,7 @@ export function UltraLink({
     function clickHandler(
         e: MouseEvent
     ): void {
-        if (e.ctrlKey || e.metaKey) return;
+        if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || (link.target && link.target !== '_self') || link.origin !== window.location.origin) return;
         e.preventDefault();
         if (window.location.pathname === href) return;
         pushRoute(href, viewTransition, 'UltraLink');
@@ -666,7 +784,7 @@ export function UltraLink({
 
     children.forEach(child => {
         if (!child) return;
-        const childElement = parseHTMLString(child);
+        const childElement = toChild(child);
         if (childElement) {
             link.appendChild(childElement);
         }
@@ -684,16 +802,8 @@ export function UltraLink({
 
     link.addEventListener('click', clickHandler);
 
-    link._cleanup = () => {
-        link.removeEventListener('click', clickHandler);
-        cleanupFunctions.forEach(fn => {
-            try {
-                fn();
-            } catch (error) {
-                console.error('UltraLink: cleanup:', error);
-            }
-        });
-    };
+    cleanupFunctions.push(() => link.removeEventListener('click', clickHandler));
+    setCleanup(link, cleanupFunctions, 'UltraLink: cleanup:');
     return link;
 }
 
@@ -743,21 +853,22 @@ export function ultraReplaceChildren(
     ...newChildren: (string | HTMLElement | Node | null | undefined)[]
 ): void {
 
-    Array.from(parent.children).forEach(outgoing => {
-        if (hasCleanup(outgoing)) {
-            try {
-                outgoing._cleanup?.();
-            } catch (error) {
-                console.error('ultraReplaceChildren: cleanup:', error);
-            }
-        }
-    });
-
     const parsedChildren: (HTMLElement | Node)[] = [];
     newChildren.forEach(child => {
         if (!child) return;
         const element = parseHTMLString(child);
         if (element) parsedChildren.push(element);
+    });
+
+    // A Set keeps the keep-check O(1); skipped entirely when nothing is incoming.
+    const incoming = parsedChildren.length ? new Set<Node>(parsedChildren) : null;
+    parent.childNodes.forEach(outgoing => {
+        if (incoming?.has(outgoing)) return;
+        try {
+            ultraDispose(outgoing);
+        } catch (error) {
+            console.error('ultraReplaceChildren: cleanup:', error);
+        }
     });
 
     parent.replaceChildren(...parsedChildren);
@@ -827,12 +938,9 @@ export function UltraComponent({
 
     children.forEach(child => {
         if (!child) return;
-        const childElement = parseHTMLString(child);
+        const childElement = toChild(child);
         if (childElement) {
             node.appendChild(childElement);
-            if (hasCleanup(childElement)) {
-                cleanupFunctions.push(childElement._cleanup!);
-            }
         }
     });
 
@@ -846,15 +954,7 @@ export function UltraComponent({
 
     //add cleanup function for node
 
-    node._cleanup = () => {
-        cleanupFunctions.forEach(cleanup => {
-            try {
-                cleanup();
-            } catch (error) {
-                console.error('UltraComponent: cleanup:', error);
-            }
-        });
-    };
+    setCleanup(node, cleanupFunctions, 'UltraComponent: cleanup:');
 
     return node;
 
@@ -940,11 +1040,10 @@ export function UltraActivity({
                 fragmentChildren.push(childElement);
             }
             element.appendChild(childElement);
-            if (hasCleanup(childElement)) {
-                cleanupFunctions.push(childElement._cleanup!);
-            }
         }
     });
+
+    const shown = new Map<HTMLElement, string>();
 
     const update = (): void => {
         try {
@@ -953,7 +1052,10 @@ export function UltraActivity({
             ? fragmentChildren as HTMLElement[]
             : [element as HTMLElement];
             if (type === 'display') {
-                targets.forEach(el => el.style.display = current ? '' : 'none');
+                targets.forEach(el => {
+                    if (!shown.has(el)) shown.set(el, el.style.display);
+                    el.style.display = current ? shown.get(el)! : 'none';
+                });
             } else if (type === 'visibility') {
                 targets.forEach(el => el.style.visibility = current ? 'visible' : 'hidden');
             }
@@ -978,15 +1080,7 @@ export function UltraActivity({
 
     update();
 
-    element._cleanup = () => {
-        cleanupFunctions.forEach(cleanup => {
-            try {
-                cleanup();
-            } catch (error) {
-                console.error('Activity: cleanup:', error);
-            }
-        });
-    };
+    setCleanup(element, cleanupFunctions, 'Activity: cleanup:');
 
     return element;
 

@@ -6,7 +6,7 @@
  * triggers, `onMount` and `_cleanup` behave as they do without JSX. There is no
  * virtual DOM. A JSX expression evaluates to a real DOM node one time.
  */
-import { UltraActivity, UltraComponent, UltraFragment, UltraLink, UltraRouter } from './ultra-light.js';
+import { UltraActivity, UltraComponent, UltraFragment, UltraLink, UltraRouter, ultraDispose, ultraEffect } from './ultra-light.js';
 import { SVG_EXCLUSIVE_TAGS, SVG_NS } from './svg.js';
 import {
     type UltraCleanupFunction,
@@ -21,7 +21,8 @@ import {
  * booleans render nothing, so `{condition && <p />}` works. Strings and numbers
  * become text nodes. The runtime never parses them as HTML.
  */
-export type UltraNode = Node | string | number | boolean | null | undefined | readonly UltraNode[];
+export type UltraNode = Node | string | number | boolean | null | undefined | readonly UltraNode[]
+    | (() => string | number | boolean | null | undefined);
 
 /** A function usable as a JSX tag. */
 export type UltraFunctionComponent<P = never> = (props: P) => Node | null;
@@ -79,7 +80,7 @@ type DeclaredKey<T> = keyof {
 type ExtraAttributeKey = 'for' | 'htmlFor' | 'accept-charset' | 'http-equiv' | 'datetime';
 
 type UltraNamedAttributes<T> = {
-    [K in Exclude<DeclaredKey<T>, NonAttributeKey> | ExtraAttributeKey]?: UltraAttributeValue;
+    [K in Exclude<DeclaredKey<T>, NonAttributeKey> | ExtraAttributeKey]?: UltraAttributeValue | (() => UltraAttributeValue);
 };
 
 /** Props of an HTML element written in JSX. */
@@ -160,6 +161,9 @@ const LIVE_PROPERTIES = new Set(['value', 'checked', 'selected', 'muted']);
 /** @internal Library components that expect `children` and `className` as arrays. */
 const ARRAY_PROP_COMPONENTS = new Set<unknown>([UltraComponent, UltraActivity, UltraLink]);
 
+/** @internal Props the runtime consumes itself; a function value is not an attribute binding. */
+const RESERVED_PROPS = new Set(['children', 'trigger', 'onMount', 'cleanup']);
+
 /** @internal Flattens JSX children into DOM nodes. */
 function toNodes(child: unknown, nodes: Node[] = []): Node[] {
     if (child === null || child === undefined || typeof child === 'boolean') return nodes;
@@ -168,6 +172,8 @@ function toNodes(child: unknown, nodes: Node[] = []): Node[] {
     } else if (typeof child === 'string' || typeof child === 'number') {
         // An empty string would only add an invisible node.
         if (child !== '') nodes.push(document.createTextNode(String(child)));
+    } else if (typeof child === 'function') {
+        nodes.push(boundText(child as () => UltraAttributeValue));
     } else if (typeof (child as Node).nodeType === 'number') {
         nodes.push(child as Node);
     } else {
@@ -178,6 +184,7 @@ function toNodes(child: unknown, nodes: Node[] = []): Node[] {
 
 /** @internal */
 function toClassList(value: unknown): string[] {
+    if (typeof value === 'string' && !/\s/.test(value)) return value ? [value] : [];
     const names: unknown[] = Array.isArray(value) ? value : [value];
     return names.flatMap(name => typeof name === 'string' ? name.split(/\s+/).filter(Boolean) : []);
 }
@@ -209,43 +216,41 @@ function guardOnMount(callbacks: UltraElementProps['onMount']): UltraElementProp
     });
 }
 
-/** @internal The `_cleanup` of every value that has one. */
-function cleanupsOf(values: readonly unknown[]): UltraCleanupFunction[] {
-    return values.flatMap(value => (value as Partial<UltraLightElement> | null | undefined)?._cleanup ?? []);
+/** @internal */
+function renderArrayPropComponent(type: unknown, props: Props): UltraLightElement {
+    const component = type as (props: Props) => UltraLightElement;
+    const className = [...toClassList(props.className), ...toClassList(props.class)];
+    return component({ ...props, children: toNodes(props.children), className });
 }
 
-/** @internal Runs every cleanup, so that one failure does not skip the rest. */
-function runCleanups(cleanups: (UltraCleanupFunction | undefined)[]): void {
-    cleanups.forEach(cleanup => {
-        try {
-            void cleanup?.();
-        } catch (error) {
-            console.error('Error while cleaning up JSX node:', error);
-        }
+/** @internal A text node that follows `read`. */
+function boundText(read: () => UltraAttributeValue): Node {
+    const node = document.createTextNode('') as Text & { _cleanup?: UltraCleanupFunction };
+    node._cleanup = ultraEffect(() => {
+        const value = read();
+        node.data = value === null || value === undefined || typeof value === 'boolean' ? '' : String(value);
     });
+    return node;
 }
 
 /**
  * @internal
- * Calls `UltraComponent`, `UltraActivity` or `UltraLink` with JSX props. Nested
- * JSX makes two of their gaps easy to hit, and this function closes both.
- * `UltraLink` does not collect the cleanups of its children. All three overwrite
- * the cleanup of a node that they receive as `component`.
+ * The DOM name and text of a JSX attribute. A `null` text omits the attribute.
+ * ARIA and data attributes spell out "false". Boolean HTML attributes are omitted instead.
  */
-function renderArrayPropComponent(type: unknown, props: Props): UltraLightElement {
-    const component = type as (props: Props) => UltraLightElement;
-    const children = toNodes(props.children);
-    // Read before the call, which replaces `component._cleanup`.
-    const inherited = cleanupsOf(type === UltraLink ? children : [props.component]);
-    const className = [...toClassList(props.className), ...toClassList(props.class)];
-    const node = component({ ...props, children, className });
+function toAttribute(name: string, value: UltraAttributeValue): [string, string | null] {
+    const attribute = ATTRIBUTE_ALIASES[name] ?? name;
+    const isData = attribute.startsWith('aria-') || attribute.startsWith('data-');
+    if (value === null || value === undefined || (value === false && !isData)) return [attribute, null];
+    return [attribute, value === true && !isData ? '' : String(value)];
+}
 
-    if (inherited.length > 0) {
-        const own = node._cleanup;
-        node._cleanup = () => runCleanups([own, ...inherited]);
-    }
-
-    return node;
+/** @internal */
+function setAttribute(element: Element, name: string, value: UltraAttributeValue): void {
+    if (LIVE_PROPERTIES.has(name)) Object.assign(element, { [name]: value });
+    const [attribute, text] = toAttribute(name, value);
+    if (text === null) element.removeAttribute(attribute);
+    else element.setAttribute(attribute, text);
 }
 
 /** @internal */
@@ -258,10 +263,16 @@ function createElement(tag: string, props: Props): UltraLightElement {
     const attributes: Record<string, string> = {};
     const properties: Props = {};
     const classNames: string[] = [];
+    const bindings: [string, () => UltraAttributeValue][] = [];
     let styles: Partial<CSSStyleDeclaration> = {};
 
-    for (const [name, value] of Object.entries(props)) {
+    for (const name in props) {
+        const value = props[name];
         if (value === undefined || value === null) continue;
+        if (typeof value === 'function' && !name.startsWith('on') && !RESERVED_PROPS.has(name)) {
+            bindings.push([name === 'className' ? 'class' : name, value as () => UltraAttributeValue]);
+            continue;
+        }
         switch (name) {
             case 'children':
             case 'trigger':
@@ -290,13 +301,8 @@ function createElement(tag: string, props: Props): UltraLightElement {
                     break;
                 }
                 if (LIVE_PROPERTIES.has(name)) properties[name] = value;
-                const attribute = ATTRIBUTE_ALIASES[name] ?? name;
-                // ARIA and data attributes spell out "false". Boolean HTML attributes are omitted instead.
-                if (typeof value !== 'boolean' || /^(aria|data)-/.test(attribute)) {
-                    attributes[attribute] = String(value);
-                } else if (value) {
-                    attributes[attribute] = '';
-                }
+                const [attribute, text] = toAttribute(name, value);
+                if (text !== null) attributes[attribute] = text;
             }
         }
     }
@@ -310,11 +316,16 @@ function createElement(tag: string, props: Props): UltraLightElement {
         styles,
         trigger: guardTriggers(props.trigger as UltraTrigger[] | undefined),
         onMount: guardOnMount(props.onMount as UltraElementProps['onMount']),
-        cleanup: props.cleanup as UltraCleanupFunction[] | undefined
+        cleanup: bindings.length
+            ? [
+                ...(props.cleanup as UltraCleanupFunction[] | undefined ?? []),
+                ...bindings.map(([name, read]) => ultraEffect(() => setAttribute(element, name, read())))
+            ]
+            : props.cleanup as UltraCleanupFunction[] | undefined
     });
 
     // Assign after the children exist, so that `<select value>` can match an `<option>`.
-    Object.assign(node, properties);
+    for (const name in properties) (node as unknown as Props)[name] = properties[name];
 
     return node;
 }
@@ -343,9 +354,15 @@ export const jsxs: typeof jsx = jsx;
  */
 export function Fragment(props: { children?: UltraNode }): JSX.Element {
     const nodes = toNodes(props.children);
-    const cleanups = cleanupsOf(nodes);
     const fragment = UltraFragment(...nodes) as DocumentFragment & { _cleanup?: UltraCleanupFunction };
-    fragment._cleanup = () => runCleanups(cleanups);
+    // One failure must not skip the rest.
+    fragment._cleanup = () => nodes.forEach(node => {
+        try {
+            ultraDispose(node);
+        } catch (error) {
+            console.error('Error while cleaning up JSX node:', error);
+        }
+    });
 
     return fragment as unknown as JSX.Element;
 }
