@@ -648,6 +648,36 @@ twice and clones it after that, so repeating it is cheap. Interpolated rows are
 different strings, so each one still runs the parser, which cloning a template
 avoids.
 
+## Linting
+
+`ultra-light-js/eslint` is a flat-config plugin with 30 rules for the component
+idiom: paint functions, subscriptions, cleanup and JSX pitfalls.
+
+```js
+// eslint.config.js
+import ultraLight from 'ultra-light-js/eslint';
+
+export default [
+  { files: ['src/**/*.{js,ts,jsx,tsx}'], ...ultraLight.configs.recommended },
+];
+```
+
+TypeScript files need the `typescript-eslint` parser. `.jsx` files need
+`languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } }`.
+
+oxlint can load it too. It does not read the preset, so list each rule you want:
+
+```json
+{
+  "jsPlugins": ["ultra-light-js/eslint"],
+  "rules": { "ultra-light/no-query-selector": "error" }
+}
+```
+
+Rules are prefixed `ultra-light/`. They report only in files that import from
+`ultra-light-js` or a `utils/ultra` wrapper, and in `.jsx` / `.tsx` files that use
+no other JSX framework.
+
 ## Examples
 
 ### Complete Todo App
