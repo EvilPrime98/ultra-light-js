@@ -28,10 +28,15 @@
     "./vite": {
       "types": "./dist/vite.d.ts",
       "import": "./dist/vite.js"
+    },
+    "./eslint": {
+      "types": "./eslint/plugin.d.ts",
+      "import": "./eslint/plugin.js"
     }
   },
   "files": [
     "dist",
+    "eslint",
     "README.md"
   ],
   "publishConfig": {

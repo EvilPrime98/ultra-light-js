@@ -11,7 +11,7 @@ export default defineConfig({
   test: {
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.ts'],
+      include: ['src/**/*.ts', 'eslint/**/*.js'],
       // src/tests: the specs themselves. src/types.ts: type-only declarations
       // with no executable lines. *.d.ts: emitted types.
       exclude: ['src/tests/**', 'src/types.ts', '**/*.d.ts'],
