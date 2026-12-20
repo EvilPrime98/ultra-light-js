@@ -28,10 +28,15 @@
     "./vite": {
       "types": "./dist/vite.d.ts",
       "import": "./dist/vite.js"
+    },
+    "./eslint": {
+      "types": "./eslint/plugin.d.ts",
+      "import": "./eslint/plugin.js"
     }
   },
   "files": [
     "dist",
+    "eslint",
     "README.md"
   ],
   "publishConfig": {
@@ -53,6 +58,7 @@
     "version-packages": "changeset version",
     "release": "changeset publish",
     "size": "node scripts/check-size.mjs",
+    "compile:jsx": "tsc --jsx react-jsx --jsxImportSource ultra-light-js --target esnext --module esnext --moduleResolution bundler --allowJs --noCheck --noResolve --rootDir . --outDir compiled",
     "bench:browser": "vite build -c vite.global.config.ts && node bench/browser/run.mjs"
   },
   "keywords": [
