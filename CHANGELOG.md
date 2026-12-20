@@ -1,5 +1,11 @@
 # ultra-light-js
 
+## 1.10.0
+
+### Minor Changes
+
+- ece2f6c: Add `ultra-light-js/eslint`: an ESLint flat-config plugin, also usable as an oxlint JS plugin, with 30 rules for the library's component idiom.
+
 ## 1.9.0
 
 ### Minor Changes
