@@ -60,6 +60,18 @@ export interface UltraBaseProps<T extends Element> {
     cleanup?: UltraCleanupFunction[];
 }
 
+/**
+ * {@link UltraBaseProps} of an HTML, SVG or custom element. The runtime binds a
+ * function on these elements, so `className`, `class` and `style` also accept
+ * one. It writes the result as attribute text, hence no arrays or style objects.
+ * Library components do not bind, and keep {@link UltraBaseProps}.
+ */
+export type UltraElementBaseProps<T extends Element> =
+    Omit<UltraBaseProps<T>, 'className' | 'class' | 'style'>
+    & {
+        [K in 'className' | 'class' | 'style']?: UltraBaseProps<T>[K] | (() => string | null | undefined);
+    };
+
 /** @internal Names that have a type elsewhere, or have no meaning as an attribute. */
 type NonAttributeKey = keyof UltraBaseProps<Element> | 'styles' | `on${string}`;
 
@@ -86,7 +98,7 @@ type UltraNamedAttributes<T> = {
 
 /** Props of an HTML element written in JSX. */
 export type UltraHTMLProps<T extends Element = HTMLElement> =
-    UltraBaseProps<T>
+    UltraElementBaseProps<T>
     & UltraEventProps<T>
     & UltraNamedAttributes<T>
     & {
@@ -96,7 +108,7 @@ export type UltraHTMLProps<T extends Element = HTMLElement> =
 
 /** Props of an SVG or custom element. Their attribute names are open-ended. */
 export type UltraOpenProps<T extends Element = Element> =
-    UltraBaseProps<T>
+    UltraElementBaseProps<T>
     & UltraEventProps<T>
     & { [attribute: string]: unknown };
 

@@ -148,6 +148,30 @@ describe('JSX', () => {
         expect((<div style='color: blue' />).style.color).toBe('blue');
     });
 
+    it('binds `className`, `class` and `style` to functions', () => {
+        const [get, set] = ultraState<string | null>('a');
+        const style = () => { const color = get(); return color && `color: ${color === 'a' ? 'red' : 'blue'}`; };
+        const nodes = [<p className={get} style={style} />, <p class={get} style={style} />];
+
+        for (const node of nodes) {
+            expect(node.className).toBe('a');
+            expect(node.style.color).toBe('red');
+        }
+        set('b');
+        for (const node of nodes) {
+            expect(node.className).toBe('b');
+            expect(node.style.color).toBe('blue');
+        }
+        set(null);
+        for (const node of nodes) {
+            expect(node.hasAttribute('class')).toBe(false);
+            expect(node.hasAttribute('style')).toBe(false);
+            void node._cleanup!();
+        }
+        set('c');
+        for (const node of nodes) expect(node.hasAttribute('class')).toBe(false);
+    });
+
     it('sets live form properties', () => {
         const select = (
             <select value='b'>
@@ -280,6 +304,27 @@ describe('JSX', () => {
             triggerFunction: node => { expectTypeOf(node).toEqualTypeOf<HTMLCanvasElement>(); }
         }]} />;
         void <my-element anything='1' />;
+
+        const read = (): string | null | undefined => 'x';
+        void <p className={read} class={read} style={read} />;
+        void <circle className={read} class={read} style={read} />;
+        void <my-element className={read} class={read} style={read} />;
+        // @ts-expect-error a bound value is written as text, not as a class list
+        void <p className={() => ['a']} />;
+        // @ts-expect-error a bound value is written as text, not as a style object
+        void <p style={() => ({ color: 'red' })} />;
+        // @ts-expect-error library components do not bind functions
+        void (() => <UltraLink href='/' className={read} />);
+        // @ts-expect-error library components do not bind functions
+        void (() => <UltraLink href='/' class={read} />);
+        // @ts-expect-error library components do not bind functions
+        void (() => <UltraActivity component='<p></p>' mode={{ state: () => true, subscriber: () => () => {} }} className={read} />);
+        // @ts-expect-error library components do not bind functions
+        void (() => <UltraActivity component='<p></p>' mode={{ state: () => true, subscriber: () => () => {} }} class={read} />);
+        // @ts-expect-error library components do not bind functions
+        void (() => <UltraComponent component='<p></p>' className={read} />);
+        // @ts-expect-error library components do not bind functions
+        void (() => <UltraComponent component='<p></p>' class={read} />);
 
         const Generic = <T,>(props: { items: T[]; render: (item: T) => Node }) =>
             <ul>{props.items.map(props.render)}</ul>;
