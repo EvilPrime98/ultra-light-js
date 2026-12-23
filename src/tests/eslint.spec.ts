@@ -157,6 +157,13 @@ const paintedBy = (body: string): string =>
 const onClick = (body: string): string => wired(`eventHandler: { click: on((e) => { ${body} }) }`);
 
 const EDGES: [rule: UltraLightRuleName, reports: number, code: string][] = [
+    ['named-trigger-function', 0, wired('trigger: [{ triggerFunction: () => {}, runOnMount: true }]')],
+    ['named-trigger-function', 1, wired('trigger: [{ triggerFunction: () => {}, runOnMount: false }]')],
+
+    ['trigger-requires-on-mount', 0, wired('trigger: [{ triggerFunction: paint, runOnMount: true }]')],
+    ['trigger-requires-on-mount', 1, wired('trigger: [{ triggerFunction: paint, runOnMount: false }]')],
+    ['trigger-requires-on-mount', 1, wired('trigger: [{ triggerFunction: paint, runOnMount: true }, { triggerFunction: other }]')],
+    ['trigger-requires-on-mount', 0, `const $a = <p trigger={[{ triggerFunction: paint, runOnMount: true }]} />;`],
     ['trigger-requires-on-mount', 1, wired('trigger: [{ triggerFunction: () => {} }]')],
     ['trigger-requires-on-mount', 0, wired('trigger: [{ triggerFunction: () => {} }], onMount: [paint]')],
     ['trigger-requires-on-mount', 0, wired('trigger: [{ triggerFunction: paint }], onMount: [...all]')],

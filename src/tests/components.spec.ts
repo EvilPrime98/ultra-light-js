@@ -741,6 +741,97 @@ describe('Components', () => {
             expect(() => $el._cleanup?.()).not.toThrow();
         });
 
+        it('should not run a trigger on mount by default', async () => {
+            const [, , subscriber] = ultraState(0);
+            const triggerFunction = vi.fn();
+            UltraComponent({
+                component: '<div></div>',
+                trigger: [{ subscriber, triggerFunction }, { subscriber, triggerFunction, runOnMount: false }]
+            });
+            await nextFrame();
+            expect(triggerFunction).not.toHaveBeenCalled();
+        });
+
+        it('should run a runOnMount trigger once on mount, after onMount, and on every firing', async () => {
+            const [get, set, first] = ultraState(0);
+            const [, , second] = ultraState(0);
+            const calls: string[] = [];
+            const $el = UltraComponent({
+                component: '<div></div>',
+                trigger: [{
+                    subscriber: [first, second],
+                    triggerFunction: (node) => {
+                        node.textContent = String(get());
+                        calls.push('trigger');
+                    },
+                    runOnMount: true
+                }],
+                onMount: [() => { calls.push('onMount'); }]
+            });
+            expect(calls).toEqual([]);
+            await nextFrame();
+            expect(calls).toEqual(['onMount', 'trigger']);
+            expect($el.textContent).toBe('0');
+            set(1);
+            expect(calls).toEqual(['onMount', 'trigger', 'trigger']);
+            expect($el.textContent).toBe('1');
+        });
+
+        it('should call the cleanup of the mount run before the first firing', async () => {
+            const [get, set, subscriber] = ultraState(0);
+            const log: string[] = [];
+            const $el = UltraComponent({
+                component: '<div></div>',
+                trigger: [{
+                    subscriber,
+                    triggerFunction: () => {
+                        const value = get();
+                        log.push(`run ${value}`);
+                        return () => { log.push(`clean ${value}`); };
+                    },
+                    runOnMount: true
+                }]
+            });
+            await nextFrame();
+            set(1);
+            expect(log).toEqual(['run 0', 'clean 0', 'run 1']);
+            $el._cleanup?.();
+            expect(log).toEqual(['run 0', 'clean 0', 'run 1', 'clean 1']);
+        });
+
+        it('should skip the mount run when torn down before the next frame', async () => {
+            const [, , subscriber] = ultraState(0);
+            const triggerFunction = vi.fn();
+            const build = (): UltraLightElement => UltraComponent({
+                component: '<div></div>',
+                trigger: [{ subscriber, triggerFunction, runOnMount: true }]
+            });
+            build()._cleanup?.();
+            const [, dispose] = ultraScope(build);
+            void dispose();
+            await nextFrame();
+            expect(triggerFunction).not.toHaveBeenCalled();
+        });
+
+        it('should run a deferred runOnMount trigger in the mount frame', async () => {
+            const [, set, subscriber] = ultraState(0);
+            const triggerFunction = vi.fn();
+            UltraComponent({
+                component: '<div></div>',
+                trigger: [{ subscriber, triggerFunction, defer: true, runOnMount: true }]
+            });
+            await nextFrame();
+            expect(triggerFunction).toHaveBeenCalledTimes(1);
+            set(1);
+            expect(triggerFunction).toHaveBeenCalledTimes(1);
+            await nextFrame();
+            expect(triggerFunction).toHaveBeenCalledTimes(2);
+        });
+
+        it('should type runOnMount as an optional boolean', () => {
+            expectTypeOf<UltraTrigger['runOnMount']>().toEqualTypeOf<boolean | undefined>();
+        });
+
         it('should call custom cleanup functions when _cleanup is called', () => {
             let cleanupCalled = false;
             const $el = UltraComponent({

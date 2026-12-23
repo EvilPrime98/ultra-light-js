@@ -393,7 +393,8 @@ const Button = UltraComponent({
     triggerFunction: (node) => {
       node.querySelector('#count').textContent = getCount();
     },
-    defer: false // set true to defer to next animation frame
+    defer: false, // set true to defer to next animation frame
+    runOnMount: false // set true to also run once on mount
   }],
 
   // A triggerFunction may optionally return a cleanup function, the same
@@ -408,6 +409,12 @@ const Button = UltraComponent({
   //     return () => clearInterval(id);
   //   }
   // }],
+
+  // Set runOnMount when the same function must run on mount and on every
+  // change. Do not list it in onMount too, or it runs twice. A cleanup
+  // returned by the mount run is called before the first firing:
+  //
+  // trigger: [{ subscriber: subscribe, triggerFunction: paint, runOnMount: true }],
 
   // Called immediately after mount (next animation frame)
   onMount: [(node) => node.focus()],

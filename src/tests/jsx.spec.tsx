@@ -92,6 +92,14 @@ describe('JSX', () => {
         expect(mounted).toHaveBeenCalledOnce();
     });
 
+    it('runs a runOnMount trigger on mount', async () => {
+        const [, , subscribe] = ultraState(0);
+        const paint = vi.fn();
+        const node = <p trigger={[{ subscriber: subscribe, triggerFunction: paint, runOnMount: true }]} />;
+        await nextFrame();
+        expect(paint).toHaveBeenCalledExactlyOnceWith(node);
+    });
+
     it('renders strings as text, never as markup', () => {
         const node = <p>{'<img src=x onerror=alert(1)>'} {'a'}{1}</p>;
         expect(node.children).toHaveLength(0);

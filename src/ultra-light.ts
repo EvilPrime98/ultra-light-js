@@ -690,7 +690,7 @@ function applyUltraElementProps<T extends HTMLElement>(
     });
 
     trigger.forEach(t => {
-        const { subscriber, triggerFunction, defer } = t;
+        const { subscriber, triggerFunction, defer, runOnMount } = t;
         if (subscriber && triggerFunction) {
             try {
                 // Cleanup returned by a firing is torn down before the next
@@ -726,6 +726,15 @@ function applyUltraElementProps<T extends HTMLElement>(
                 // Each entry runs in its own try/catch in setCleanup, so one
                 // throwing unsubscribe does not skip the pending cleanup.
                 cleanupFunctions.push(() => pendingCleanup?.());
+
+                if (runOnMount) {
+                    // A run after teardown would leave a cleanup that nothing calls.
+                    let tornDown = false;
+                    cleanupFunctions.push(() => { tornDown = true; });
+                    requestAnimationFrame(() => {
+                        if (!disposed && !tornDown) runTrigger();
+                    });
+                }
             } catch (error) {
                 console.error('trigger:', error);
             }
