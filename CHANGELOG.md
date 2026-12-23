@@ -1,5 +1,11 @@
 # ultra-light-js
 
+## 1.12.0
+
+### Minor Changes
+
+- f9f00f7: Ship an agent skill in `skills/ultra-light-js` that teaches coding agents how to use the library. Install it with `npx skills sync`, or `npx skills add EvilPrime98/ultra-light-js`.
+
 ## 1.11.0
 
 ### Minor Changes
