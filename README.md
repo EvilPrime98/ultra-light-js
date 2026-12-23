@@ -687,6 +687,24 @@ Rules are prefixed `ultra-light/`. They report only in files that import from
 `ultra-light-js` or a `utils/ultra` wrapper, and in `.jsx` / `.tsx` files that use
 no other JSX framework.
 
+## Agent skill
+
+The package includes an [agent skill](https://agentskills.io) in `skills/ultra-light-js`
+that teaches coding agents (Claude Code, Cursor, Codex and others) how to write and
+review code that uses this library.
+
+With `ultra-light-js` installed, sync the skill that matches your version:
+
+```bash
+npx skills sync
+```
+
+Or install the latest one from GitHub:
+
+```bash
+npx skills add EvilPrime98/ultra-light-js
+```
+
 ## Examples
 
 ### Complete Todo App
