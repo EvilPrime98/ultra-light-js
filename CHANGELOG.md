@@ -1,5 +1,21 @@
 # ultra-light-js
 
+## 1.11.0
+
+### Minor Changes
+
+- e5d286b: Add `runOnMount` to `trigger` entries. When `true`, `triggerFunction` also runs once on mount, so it need not be repeated in `onMount`. A cleanup returned by the mount run is called before the first firing. The default is `false`.
+
+  The ESLint rules `trigger-requires-on-mount` and `named-trigger-function` accept triggers with `runOnMount: true`.
+
+### Patch Changes
+
+- 80e9b93: Accept a function for `className`, `class` and `style` on HTML, SVG and custom elements in JSX types (#68). The runtime already bound it; only the type check failed.
+- 972ef4d: Fix `ultraStyles` reading the contents of an unquoted `url()` as CSS (#62).
+
+  - Dotted text before a `{`, as in an unquoted SVG data URL, is no longer renamed.
+  - `/*` inside the URL no longer leaves the classes after it unscoped.
+
 ## 1.10.0
 
 ### Minor Changes
