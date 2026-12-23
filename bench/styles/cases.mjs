@@ -48,6 +48,8 @@ export const CASES = [
     ['text', 'dot inside a comment', '/* see .foo */ .a { color: red }'],
     ['text', 'braces in strings and comments', '.a::after { content: "}{;" } /* } */ .b { color: red }'],
     ['text', 'data: URL with ;', '.a { background: url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\'/>") }'],
+    ['text', 'braces in an unquoted url()', '.a { background: url(data:image/svg+xml,%3Csvg%3E.foo{fill:red}%3C/svg%3E) } .b { color: red }'],
+    ['text', 'comment opener in an unquoted url()', '.a { background: url(https://a.com/*/x.png) } .b { color: red }'],
     ['text', 'vendor prefixes and !important', '.a { -webkit-line-clamp: 2; display: -webkit-box !important }'],
     ['modules', ':global()', ':global(.ext) .a { color: red }'],
     ['modules', 'composes', '.base { color: red } .a { composes: base; margin: 0 }'],
