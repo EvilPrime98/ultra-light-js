@@ -222,16 +222,20 @@ const onMarkup = (report, pattern) => {
   return { Literal: check, TemplateLiteral: check };
 };
 
+const runsOnMount = (entry) => unwrap(prop(entry, 'runOnMount')?.value)?.value === true;
+
 const namedTriggerFunction = rule('suggestion', 'triggerFunction is a named function',
-  'Name this function and pass it to both `trigger` and `onMount`.',
+  'Name this function and pass it to both `trigger` and `onMount`, or set `runOnMount: true`.',
   (context, report) => ({
     Property(node) {
-      if (keyName(node) === 'triggerFunction' && isFunction(unwrap(node.value))) report(node.value);
+      // With `runOnMount` the function is wired once, so it needs no name to be shared.
+      if (keyName(node) !== 'triggerFunction' || runsOnMount(node.parent)) return;
+      if (isFunction(unwrap(node.value))) report(node.value);
     },
   }));
 
 const triggerRequiresOnMount = rule('problem', 'every trigger paints on mount',
-  'Triggers do not fire on mount: also run `{{name}}` from `onMount`.',
+  'Triggers do not fire on mount: set `runOnMount: true`, or also run `{{name}}` from `onMount`.',
   (context, report, h) => {
     const check = (trigger, mount) => {
       if (trigger?.type !== 'ArrayExpression') return;
@@ -241,7 +245,7 @@ const triggerRequiresOnMount = rule('problem', 'every trigger paints on mount',
 
       for (const entry of trigger.elements) {
         const wired = prop(entry, 'triggerFunction');
-        if (!wired) continue;
+        if (!wired || runsOnMount(entry)) continue;
         const target = unwrap(wired.value);
         if (isFunction(target)) {
           if (!mounted.length) report(wired, { name: 'the same function' });

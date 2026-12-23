@@ -51,6 +51,14 @@ export interface UltraTrigger<T = HTMLElement> {
      * Useful when the trigger depends on DOM updates completing first.
      */
     defer?: boolean;
+    /**
+     * When true, `triggerFunction` also runs once on mount (next animation frame, after
+     * the `onMount` callbacks), so the same function need not be repeated in `onMount`.
+     * The mount run shares the cleanup contract above: a cleanup it returns is invoked
+     * before the first firing. It is skipped if the component is torn down before that frame.
+     * Default is false.
+     */
+    runOnMount?: boolean;
 }
 
 export interface UltraLightAnchor extends HTMLAnchorElement {
