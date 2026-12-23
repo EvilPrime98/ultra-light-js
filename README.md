@@ -581,6 +581,8 @@ document.body.appendChild(<Counter />);
 A function child or a function attribute value (other than `on<Event>`, `children`, `trigger`,
 `onMount` and `cleanup`) runs again whenever an `ultraState` it read changes.
 The binding stops when the node is cleaned up.
+A bound `className`, `class` or `style` returns a string, `null` or `undefined`, not an array
+or a style object. Library components such as `UltraLink` do not bind these props.
 
 ```jsx
 const [getCount, setCount] = ultraState(0);
