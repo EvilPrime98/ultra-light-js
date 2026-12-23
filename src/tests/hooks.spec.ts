@@ -973,6 +973,9 @@ describe('hooks', () => {
             ['nested rules', '.a { color: red; & .b { top: 0 } .c & {} }', ['a', 'b', 'c']],
             ['at-rule blocks', '@media (width > 1.5px) { .a {} } @layer x { .b {} }', ['a', 'b']],
             ['@scope', '@scope (.a) to (.b) { .c {} }', ['a', 'b', 'c']],
+            ['braces in an unquoted url()', '.a { background: url(data:image/svg+xml,%3Csvg%3E.foo{fill:red}%3C/svg%3E) } .b {}', ['a', 'b']],
+            ['a comment opener in an unquoted url()', '.a { background: url( https://a.com/*/x.png) } .b {}', ['a', 'b']],
+            ['an escaped parenthesis in an unquoted url()', String.raw`.a { background: url(x\).foo{y}) } .b {}`, ['a', 'b']],
         ])('should scope %s', (_label, css, names) => {
             const { styles, output, hash } = inject(css);
             expect(Object.keys(styles)).toEqual(names);
@@ -1072,6 +1075,13 @@ describe('hooks', () => {
         it('should not backtrack across comments in a statement without a block', () => {
             const start = performance.now();
             ultraStyles(`.a { x: .y ${'/**/'.repeat(40)}; }`, document);
+            expect(performance.now() - start).toBeLessThan(1000);
+        });
+
+        it('should not backtrack across url() in a statement without a block', () => {
+            const start = performance.now();
+            const styles = ultraStyles(`.a { x: .y ${'url(a) url("b") '.repeat(40)}; }`, document);
+            expect(Object.keys(styles)).toEqual(['a']);
             expect(performance.now() - start).toBeLessThan(1000);
         });
 

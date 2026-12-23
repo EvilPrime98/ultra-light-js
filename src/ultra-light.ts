@@ -1096,11 +1096,18 @@ export function UltraActivity<
 
 }
 
-/** @internal Comments and strings, which can hold any character. */
-const CSS_TEXT = /\/\*(?:(?!\*\/)[^])*(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/.source;
+/** @internal The start of an unquoted `url()`. A quoted one holds a normal string. */
+const CSS_URL = /url\(\s*(?=[^\s"'])/.source;
 
-/** @internal The rest of a statement, up to its `{`, `}` or `;`. */
-const CSS_REST = `(?:${CSS_TEXT}|\\\\[\\s\\S]|/(?!\\*)|[^{};"'\\\\/])*`;
+/** @internal Comments, strings and unquoted `url()`s, which can hold any character. */
+const CSS_TEXT = /\/\*(?:(?!\*\/)[^])*(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/.source
+    + `|${CSS_URL}(?:\\\\[^]|[^\\\\)])*(?:\\)|$)`;
+
+/**
+ * @internal The rest of a statement, up to its `{`, `}` or `;`. Each part can match
+ * in one way only (hence the `CSS_URL` guard), or a failed match takes exponential time.
+ */
+const CSS_REST = `(?:${CSS_TEXT}|\\\\[\\s\\S]|/(?!\\*)|(?!${CSS_URL})[^{};"'\\\\/])*`;
 
 /**
  * @internal A class selector (group 1), or text to step over. Only a statement
