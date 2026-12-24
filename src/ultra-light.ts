@@ -310,6 +310,73 @@ export function ultraScope<T>(fn: () => T): [T, UltraCleanupFunction] {
 }
 
 /**
+ * A keyed selector, for "which row is selected". Without it, each change runs the
+ * callback of every row. The selector reads `source` once per change and notifies
+ * only the previous key and the new key.
+ *
+ * Call the result with a key to get a subscriber for that key, which fits the
+ * `trigger` and `mode.subscriber` props. Its callback receives `true` when the key
+ * is now the selected one. Like `ultraState`, it does not call on subscribe.
+ *
+ * @example
+ * const [getSel, setSel] = ultraState(0);
+ * const selected = ultraSelector(getSel);
+ * UltraComponent({
+ *     component: '<li></li>',
+ *     trigger: [{
+ *         subscriber: selected(id),
+ *         triggerFunction: node => { node.classList.toggle('sel', getSel() === id); }
+ *     }]
+ * });
+ *
+ * @param source Returns the selected key. It can read any `ultraState` or store entry.
+ * Keys are compared as `Map` keys.
+ * @returns A function from a key to the subscriber of that key.
+ */
+export function ultraSelector<K>(
+    source: () => K
+): (key: K) => (fn: (selected: boolean) => void) => () => void {
+    const keys = new Map<K, Set<(selected: boolean) => void>>();
+    let current: K | undefined;
+
+    const notify = (key: K | undefined): void => {
+        keys.get(key as K)?.forEach(fn => {
+            try {
+                // Read `current` at call time: an earlier callback can change the selection.
+                fn(Object.is(key, current));
+            } catch (error) {
+                console.error('ultraSelector: subscriber:', error);
+            }
+        });
+    };
+
+    ultraEffect(() => {
+        const next = source();
+        if (Object.is(next, current)) return;
+        const previous = current;
+        current = next;
+        // The states that a callback reads must not become dependencies of the selector.
+        const outer = tracker;
+        tracker = null;
+        notify(previous);
+        notify(next);
+        tracker = outer;
+    });
+
+    return key => fn => {
+        let subscribers = keys.get(key);
+        if (!subscribers) keys.set(key, subscribers = new Set());
+        subscribers.add(fn);
+        const unsubscribe = (): void => {
+            // Drop an empty entry, so that removed rows do not stay in the map.
+            if (subscribers.delete(fn) && !subscribers.size) keys.delete(key);
+        };
+        registerInScope(unsubscribe);
+        return unsubscribe;
+    };
+}
+
+/**
  * Returns a stateful getter, setter, and subscriber function for a given initial value.
  *
  * `subscribe` auto-registers its returned unsubscribe function with the active {@link ultraScope},
@@ -608,6 +675,118 @@ export function ultraNavigate({
 }
 
 /**
+ * @internal
+ * Returns a check for the disposal of the active {@link ultraScope}. Only deferred
+ * work (`onMount`, `runOnMount`) needs it, so other elements do not allocate it.
+ */
+function watchScopeDisposal(): () => boolean {
+    let disposed = false;
+    registerInScope(() => {
+        disposed = true;
+    });
+    return () => disposed;
+}
+
+/*
+ * The wiring of listeners, mount callbacks and triggers is in separate functions.
+ * A closure that lives as long as its node then holds only what it uses, and not
+ * a scope context that it shares with the other props.
+ */
+
+/** @internal */
+function wireListener(
+    node: UltraLightElement,
+    event: string,
+    handler: EventListenerOrEventListenerObject,
+    cleanupFunctions: UltraCleanupFunction[]
+): void {
+    node.addEventListener(event, handler);
+    cleanupFunctions.push(() => node.removeEventListener(event, handler));
+}
+
+/** @internal */
+function wireOnMount<T extends HTMLElement>(
+    node: T & UltraLightElement,
+    fn: NonNullable<UltraElementProps<T>['onMount']>[number],
+    isDisposed: () => boolean,
+    cleanupFunctions: UltraCleanupFunction[]
+): void {
+    requestAnimationFrame(() => {
+        void (async () => {
+            if (isDisposed()) return;
+            try {
+                const result = fn(node);
+                const cleanupFn = result instanceof Promise ? await result : result;
+                // Concise arrows return the assigned value, which is not a cleanup.
+                if (typeof cleanupFn !== 'function') return;
+                if (isDisposed()) {
+                    void cleanupFn();
+                } else {
+                    cleanupFunctions.push(cleanupFn);
+                }
+            } catch (error) {
+                console.error('onMount:', error);
+            }
+        })();
+    });
+}
+
+/** @internal */
+function wireTrigger<T extends HTMLElement>(
+    node: T & UltraLightElement,
+    { subscriber, triggerFunction, defer, runOnMount }: UltraTrigger<T>,
+    isDisposed: (() => boolean) | undefined,
+    cleanupFunctions: UltraCleanupFunction[]
+): void {
+    if (!subscriber || !triggerFunction) return;
+    try {
+        // Cleanup returned by a firing is torn down before the next
+        // firing runs, and (via the push below) on component teardown
+        // if one is still pending — shared across every subscriber on
+        // this trigger entry, since they all share one triggerFunction call.
+        let pendingCleanup: void | UltraCleanupFunction;
+
+        const runTrigger = (): void => {
+            if (typeof pendingCleanup === 'function') {
+                try {
+                    void pendingCleanup();
+                } catch (error) {
+                    console.error('trigger cleanup:', error);
+                }
+            }
+            try {
+                pendingCleanup = triggerFunction(node);
+            } catch (error) {
+                console.error('triggerFunction:', error);
+            }
+        };
+
+        const callback = defer
+            ? () => requestAnimationFrame(runTrigger)
+            : runTrigger;
+
+        for (const sub of Array.isArray(subscriber) ? subscriber : [subscriber]) {
+            const unsubscribe = sub(callback);
+            if (unsubscribe) cleanupFunctions.push(unsubscribe);
+        }
+        // Each entry runs in its own try/catch in setCleanup, so one
+        // throwing unsubscribe does not skip the pending cleanup.
+        cleanupFunctions.push(() => typeof pendingCleanup === 'function' ? pendingCleanup() : undefined);
+
+        if (runOnMount) {
+            // A run after teardown would leave a cleanup that nothing calls.
+            let tornDown = false;
+            cleanupFunctions.push(() => { tornDown = true; });
+            requestAnimationFrame(() => {
+                if (!isDisposed?.() && !tornDown) runTrigger();
+            });
+        }
+    } catch (error) {
+        console.error('trigger:', error);
+    }
+}
+
+/**
  * Applies the shared {@link UltraElementProps} (event handlers, attributes, styles,
  * class names, triggers, mount callbacks, and cleanup functions) to `node`, pushing
  * every teardown it registers onto `cleanupFunctions`.
@@ -616,138 +795,68 @@ export function ultraNavigate({
  * and `UltraLink` each append children slightly differently (e.g. `UltraActivity`
  * needs to track fragment children separately for its visibility targeting), so that
  * step stays local to each caller.
+ *
+ * This runs for every element, so an absent prop must not allocate anything.
  * @internal
  */
 function applyUltraElementProps<T extends HTMLElement>(
     node: UltraLightElement,
-    {
-        eventHandler = {},
-        attributes = {},
-        styles = {},
-        className = [],
-        trigger = [],
-        onMount = [],
-        cleanup = []
-    }: UltraElementProps<T>,
+    { eventHandler, attributes, styles, className, trigger, onMount, cleanup }: UltraElementProps<T>,
     cleanupFunctions: UltraCleanupFunction[]
 ): void {
 
-    let disposed = false;
-    registerInScope(() => {
-        disposed = true;
-    });
+    const element = node as T & UltraLightElement;
+    // Registered before any subscription, so that disposal sets the flag first.
+    const isDisposed = onMount?.length || trigger?.some(t => t.runOnMount)
+        ? watchScopeDisposal()
+        : undefined;
 
-    (Object.keys(eventHandler) as (keyof HTMLElementEventMap)[]).forEach((event: keyof HTMLElementEventMap) => {
-        const handler = eventHandler[event] as EventListenerOrEventListenerObject | undefined;
-        if (handler) {
-            node.addEventListener(event, handler);
-            cleanupFunctions.push(() => node.removeEventListener(event, handler));
+    if (eventHandler) {
+        for (const event of Object.keys(eventHandler) as (keyof HTMLElementEventMap)[]) {
+            const handler = eventHandler[event] as EventListenerOrEventListenerObject | undefined;
+            if (handler) wireListener(node, event, handler, cleanupFunctions);
         }
-    });
+    }
 
-    (Object.keys(attributes) as (keyof AllHTMLAttributes)[]).forEach(key => {
-        try {
-            node.setAttribute(key as string, attributes[key] as string);
-        } catch (error) {
-            console.error(`attribute ${String(key)}:`, error);
-        }
-    });
-
-    Object.keys(styles).forEach(key => {
-        try {
-            (node.style as unknown as Record<string, string>)[key] = styles[key as keyof CSSStyleDeclaration] as string;
-        } catch (error) {
-            console.error(`style ${key}:`, error);
-        }
-    });
-
-    className.forEach(cls => {
-        try {
-            if (cls) node.classList.add(cls);
-        } catch (error) {
-            console.error(`class ${cls}:`, error);
-        }
-    });
-
-    onMount.forEach(fn => {
-        requestAnimationFrame(() => {
-            void (async () => {
-                if (disposed) return;
-                try {
-                    const result = fn(node as T & UltraLightElement);
-                    const cleanupFn = result instanceof Promise ? await result : result;
-                    if (!cleanupFn) return;
-                    if (disposed) {
-                        cleanupFn();
-                    } else {
-                        cleanupFunctions.push(cleanupFn);
-                    }
-                } catch (error) {
-                    console.error('onMount:', error);
-                }
-            })();
-        });
-    });
-
-    trigger.forEach(t => {
-        const { subscriber, triggerFunction, defer, runOnMount } = t;
-        if (subscriber && triggerFunction) {
+    if (attributes) {
+        for (const key of Object.keys(attributes) as (keyof AllHTMLAttributes)[]) {
             try {
-                // Cleanup returned by a firing is torn down before the next
-                // firing runs, and (via the push below) on component teardown
-                // if one is still pending — shared across every subscriber on
-                // this trigger entry, since they all share one triggerFunction call.
-                let pendingCleanup: void | UltraCleanupFunction;
-
-                const runTrigger = (): void => {
-                    if (pendingCleanup) {
-                        try {
-                            pendingCleanup();
-                        } catch (error) {
-                            console.error('trigger cleanup:', error);
-                        }
-                    }
-                    try {
-                        pendingCleanup = triggerFunction(node as T & UltraLightElement);
-                    } catch (error) {
-                        console.error('triggerFunction:', error);
-                    }
-                };
-
-                const callback = defer
-                    ? () => requestAnimationFrame(runTrigger)
-                    : runTrigger;
-
-                const subscribers = Array.isArray(subscriber) ? subscriber : [subscriber];
-                subscribers.forEach(sub => {
-                    const unsubscribe = sub(callback);
-                    if (unsubscribe) cleanupFunctions.push(unsubscribe);
-                });
-                // Each entry runs in its own try/catch in setCleanup, so one
-                // throwing unsubscribe does not skip the pending cleanup.
-                cleanupFunctions.push(() => pendingCleanup?.());
-
-                if (runOnMount) {
-                    // A run after teardown would leave a cleanup that nothing calls.
-                    let tornDown = false;
-                    cleanupFunctions.push(() => { tornDown = true; });
-                    requestAnimationFrame(() => {
-                        if (!disposed && !tornDown) runTrigger();
-                    });
-                }
+                node.setAttribute(key as string, attributes[key] as string);
             } catch (error) {
-                console.error('trigger:', error);
+                console.error(`attribute ${String(key)}:`, error);
             }
         }
-    });
+    }
 
-    cleanup.forEach(fn => {
-        try {
-            cleanupFunctions.push(fn);
-        } catch (error) {
-            console.error('cleanup:', error);
+    if (styles) {
+        for (const key of Object.keys(styles)) {
+            try {
+                (node.style as unknown as Record<string, string>)[key] = styles[key as keyof CSSStyleDeclaration] as string;
+            } catch (error) {
+                console.error(`style ${key}:`, error);
+            }
         }
-    });
+    }
+
+    if (className) {
+        for (const cls of className) {
+            try {
+                if (cls) node.classList.add(cls);
+            } catch (error) {
+                console.error(`class ${cls}:`, error);
+            }
+        }
+    }
+
+    if (onMount) {
+        for (const fn of onMount) wireOnMount<T>(element, fn, isDisposed!, cleanupFunctions);
+    }
+
+    if (trigger) {
+        for (const t of trigger) wireTrigger<T>(element, t, isDisposed, cleanupFunctions);
+    }
+
+    if (cleanup) cleanupFunctions.push(...cleanup);
 
 }
 
@@ -763,12 +872,12 @@ export function UltraLink({
     children = [],
     viewTransition = false,
     className = [],
-    eventHandler = {},
-    attributes = {},
-    styles = {},
-    trigger = [],
-    onMount = [],
-    cleanup = []
+    eventHandler,
+    attributes,
+    styles,
+    trigger,
+    onMount,
+    cleanup
 }: {
     /**
      * The href of the link. It should be a relative path.
@@ -926,14 +1035,14 @@ export function UltraComponent<
     T extends HTMLElement = UltraElementOf<C>
 >({
     component,
-    eventHandler = {},
-    attributes = {},
-    styles = {},
-    className = [],
-    children = [],
-    trigger = [],
-    onMount = [],
-    cleanup = [],
+    eventHandler,
+    attributes,
+    styles,
+    className,
+    children,
+    trigger,
+    onMount,
+    cleanup,
 }: {
     /**
      * The parent component to be rendered. It accepts children in plain HTML.
@@ -952,13 +1061,15 @@ export function UltraComponent<
 
     //add children
 
-    children.forEach(child => {
-        if (!child) return;
-        const childElement = toChild(child);
-        if (childElement) {
-            node.appendChild(childElement);
+    if (children) {
+        for (const child of children) {
+            if (!child) continue;
+            const childElement = toChild(child);
+            if (childElement) {
+                node.appendChild(childElement);
+            }
         }
-    });
+    }
 
     //add shared props: event handlers, attributes, styles, class names, onMount, triggers, cleanup
 
@@ -986,16 +1097,16 @@ export function UltraActivity<
     T extends HTMLElement = UltraElementOf<C>
 >({
     component,
-    eventHandler = {},
-    attributes = {},
-    styles = {},
-    className = [],
+    eventHandler,
+    attributes,
+    styles,
+    className,
     children = [],
     mode,
-    trigger = [],
+    trigger,
     type = 'display',
-    onMount = [],
-    cleanup = []
+    onMount,
+    cleanup
 }: {
     /**
      * The parent component to be rendered. It accepts children in plain HTML.
