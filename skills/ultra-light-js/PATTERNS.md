@@ -261,6 +261,31 @@ export function Scoreboard() {
 }
 ```
 
+For a long list with a selection (1.13.0+), give each row one constant markup
+string, which is parsed once and cloned, and a keyed subscriber, so that a new
+selection runs two rows and not all of them.
+
+```typescript
+import { UltraComponent, ultraSelector, ultraState } from "ultra-light-js";
+
+const [getSel, setSel] = ultraState(0);
+const selected = ultraSelector(getSel);
+
+export function Row(id: number, text: string) {
+
+    const paintSelected = ($li: HTMLElement) => { $li.classList.toggle('sel', getSel() === id); };
+
+    const $li = UltraComponent({
+        component: '<li><button type="button"> </button></li>',
+        trigger: [{ subscriber: selected(id), triggerFunction: paintSelected, runOnMount: true }],
+        eventHandler: { click: () => setSel(id) }
+    });
+    // The space in the markup is the text node to fill in.
+    $li.firstElementChild!.firstChild!.textContent = text;
+    return $li;
+}
+```
+
 ## Pages
 
 ```typescript
