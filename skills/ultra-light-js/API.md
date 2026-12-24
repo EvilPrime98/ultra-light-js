@@ -9,6 +9,7 @@ The core is `src/ultra-light.ts` plus `src/types.ts`. The JSX runtime
 | Export | Purpose |
 |---|---|
 | `ultraState(initial, freeze?)` | `[get, set, subscribe]` tuple (authoritative, even though `types.d.ts` also declares a `getValue`/`setValue` interface). `set` no-ops if the new value `===` the old one for non-objects; objects and `null` always notify. |
+| `ultraSelector(source)` (1.13.0+) | `source()` returns the selected key. `selected(key)` is a subscriber for that key, for `trigger` and `mode.subscriber`; only the previous and the new key are called, with `true` for the new one. Not called on subscribe. |
 | `ultraCompState(obj, freeze?)` | Turns a plain object into `{ key: {get,set,subscribe} }`; functions in `obj` become methods called as `fn(compState, ...args)`. |
 | `ultraEffect(fn)` (1.9.0+) | Runs `fn` now and after each change of an `ultraState` (or store entry) it read. Returns a stop function; inside `ultraScope` it is stopped with the scope. Errors are logged. |
 | `ultraList(parent, items, key, render)` (1.9.0+) | Keeps `parent`'s children in step with `items()`, reusing the node of each key and disposing removed ones. `render` runs once per new key, so a changed item under the same key is not rebuilt. Returns a stop function. |
@@ -51,6 +52,8 @@ The core is `src/ultra-light.ts` plus `src/types.ts`. The JSX runtime
   classes, `onMount`, triggers and cleanup, then component-specific wiring.
 - A cleanup returned by `triggerFunction` runs before its next firing and on
   teardown. `defer: true` delays the callback by one animation frame.
+- Every builder ignores a non-function returned by `triggerFunction` or
+  `onMount` (before 1.13.0, only JSX did).
 - `runOnMount: true` (1.11.0+) also runs `triggerFunction` once on mount, after
   the `onMount` callbacks. A cleanup that run returns is called before the first
   firing. The run is skipped if the node is torn down first.

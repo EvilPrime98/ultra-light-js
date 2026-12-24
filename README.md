@@ -112,8 +112,9 @@ bench` as a non-blocking job (`ci.yml`); a bench delta never fails a build.
 that build the same DOM.
 
 `pnpm run bench:browser` runs in a real Chromium and compares vanilla DOM code,
-`UltraComponent` and JSX: timings, JS heap and bundle size. It fails when the three
-do not build the same DOM. Set `CHROME_PATH` to use an installed Chrome.
+`UltraComponent`, a row template with `ultraSelector`, JSX and Solid 2: timings, JS heap
+and bundle size. It fails when they do not build the same DOM. `pnpm run bench:solid`
+runs the same in the installed Chrome. Set `CHROME_PATH` to use another one.
 
 
 ## API
@@ -157,6 +158,29 @@ disposeScope();
 ```
 
 Only subscriptions made **synchronously** inside `fn` are captured — anything subscribed after an `await`, inside an event handler, or in a `setTimeout` runs with no active scope and still needs explicit `cleanup`/`trigger` wiring.
+
+### ultraSelector(source)
+
+A keyed selector (1.13.0+), for "which row is selected". When every row subscribes to
+the selection state, one change runs every row. `ultraSelector` reads `source` once per
+change and notifies only the previous key and the new key.
+
+```javascript
+const [getSel, setSel] = ultraState(0);
+const selected = ultraSelector(getSel);
+
+const Row = (id) => UltraComponent({
+  component: '<li></li>',
+  trigger: [{
+    subscriber: selected(id),   // a subscriber for this key only
+    triggerFunction: node => { node.classList.toggle('sel', getSel() === id); }
+  }]
+});
+```
+
+The callback of `selected(id)` receives `true` when `id` is now selected. Like a state
+subscriber, it does not run on subscribe: add `runOnMount: true` if a row can be
+built while it is already selected.
 
 ### ultraCompState(initialComp)
 
@@ -656,6 +680,34 @@ usually not worth it for a short static one.
 twice and clones it after that, so repeating it is cheap. Interpolated rows are
 different strings, so each one still runs the parser, which cloning a template
 avoids.
+
+For rows with several parts, one `UltraComponent` per row (1.13.0+ for `ultraSelector`)
+is faster and smaller than one per cell. Keep the markup constant, so that it is parsed
+once and cloned, and fill in the text afterwards. The space inside each cell creates the
+text node to fill in.
+
+```javascript
+const [getSel, setSel] = ultraState(0);
+const selected = ultraSelector(getSel);
+
+function Row(id, getLabel, subLabel) {
+    let label;
+    const tr = UltraComponent({
+        component: '<tr><td class="id"> </td><td class="label"> </td></tr>',
+        trigger: [
+            { subscriber: selected(id), triggerFunction: node => { node.classList.toggle('sel', getSel() === id); } },
+            { subscriber: subLabel, triggerFunction: () => { label.data = getLabel(); } },
+        ],
+    });
+    const idCell = tr.firstElementChild;
+    idCell.firstChild.data = String(id);
+    label = idCell.nextElementSibling.firstChild;
+    label.data = getLabel();
+    return tr;
+}
+```
+
+JSX does not do this: it builds each element of a row separately.
 
 ## Linting
 

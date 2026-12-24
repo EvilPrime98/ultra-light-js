@@ -1,6 +1,6 @@
-// Real-browser benchmark: hand-written vanilla vs ultra-light.js vs ultra-light.js JSX
+// Real-browser benchmark: hand-written vanilla vs ultra-light.js vs row template vs ultra-light.js JSX vs Solid
 // (Playwright + Chromium).
-// Usage: pnpm run bench:browser   [--runs=15] [--rounds=3] [--json=out.json]
+// Usage: pnpm run bench:browser   [--runs=15] [--rounds=3] [--json=out.json] [--channel=chrome]
 // Set CHROME_PATH to use an installed Chrome instead of Playwright's Chromium.
 // Timing covers the operation plus a forced style+layout (offsetHeight), not paint.
 import process from 'node:process';
@@ -8,13 +8,14 @@ import { createServer } from 'node:http';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { transform } from '@solidjs/compiler';
 import { build } from 'vite';
 import { chromium } from 'playwright-core';
 
 const arg = (name, dflt) => process.argv.find(a => a.startsWith(`--${name}=`))?.split('=')[1] ?? dflt;
 const RUNS = Number(arg('runs', 15));
 const ROUNDS = Number(arg('rounds', 3));
-const IMPLS = ['vanilla', 'library', 'jsx'];
+const IMPLS = ['vanilla', 'library', 'template', 'jsx', 'solid'];
 const WARMUP = 3;
 const CYCLES = 200;
 const jsonOut = arg('json');
@@ -32,6 +33,13 @@ async function bundle(entry, plugins = []) {
     });
     return [result].flat()[0].output[0].code;
 }
+
+const compileSolid = (code, filename) => transform(code, { filename }).code;
+const solidPlugin = {
+    name: 'solid-jsx',
+    enforce: 'pre',
+    transform: (code, id) => id.endsWith('solid.jsx') ? { code: compileSolid(code, id), map: null } : null,
+};
 
 /** Min+gzip size of the smallest app that creates one element with `source`. */
 async function appSize(source) {
@@ -51,13 +59,20 @@ const sizes = {
         document.body.append(UltraComponent({ component: '<p></p>' }));`),
     jsx: await appSize(`import { jsx } from '${src}jsx-runtime.ts';
         document.body.append(jsx('p', {}));`),
+    solid: await appSize(compileSolid(`import { render } from '@solidjs/web';
+        render(() => <p></p>, document.body);`, 'size-entry.jsx')),
 };
-const jsxBundle = await bundle(fileURLToPath(new URL('jsx.jsx', here)));
+// These implementations exist only as in-memory bundles.
+const bundles = {
+    jsx: await bundle(fileURLToPath(new URL('jsx.jsx', here))),
+    solid: await bundle(fileURLToPath(new URL('solid.jsx', here)), [solidPlugin]),
+};
 
 const files = {
     '/': [new URL('index.html', here), 'text/html'],
     '/vanilla.js': [new URL('vanilla.js', here), 'text/javascript'],
     '/library.js': [new URL('library.js', here), 'text/javascript'],
+    '/template.js': [new URL('template.js', here), 'text/javascript'],
     '/ultra-light.global.js': [new URL('../../dist/ultra-light.global.js', here), 'text/javascript'],
 };
 // Cross-origin isolation raises performance.now() resolution from 100 to 5 µs.
@@ -94,9 +109,8 @@ async function openImpl(browser, impl) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     page.on('pageerror', e => { throw e; });
     await page.goto(`${base}/`);
-    if (impl === 'library') await page.addScriptTag({ url: '/ultra-light.global.js' });
-    // The JSX rows exist only as an in-memory bundle.
-    await page.addScriptTag(impl === 'jsx' ? { content: jsxBundle } : { url: `/${impl}.js` });
+    if (impl === 'library' || impl === 'template') await page.addScriptTag({ url: '/ultra-light.global.js' });
+    await page.addScriptTag(impl in bundles ? { content: bundles[impl] } : { url: `/${impl}.js` });
     return page;
 }
 
@@ -174,7 +188,7 @@ async function memoryImpl(browser, impl) {
     return { [RETAINED]: (full - empty) / 1024 / 1024, [LEAK]: (after - before) / 1024 };
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, channel: arg('channel') });
 await assertSameDom(browser);
 
 const samples = Object.fromEntries(IMPLS.map(impl => [impl, {}]));
@@ -199,16 +213,16 @@ server.close();
 const lines = [
     `Chromium ${version}. Median of ${ROUNDS} rounds x ${RUNS} runs, ${WARMUP} warmup. Times in ms (op + forced layout).`,
     '',
-    '| row | vanilla | library | jsx | library/vanilla | jsx/vanilla | jsx/library |',
-    '| --- | ---: | ---: | ---: | ---: | ---: | ---: |',
+    '| row | vanilla | library | template | jsx | solid | library/vanilla | jsx/vanilla | solid/vanilla | library/solid | template/solid | jsx/solid |',
+    '| --- |' + ' ---: |'.repeat(11),
 ];
 for (const name of Object.keys(results.vanilla)) {
-    const [v, l, j] = IMPLS.map(impl => results[impl][name]);
+    const [v, l, t, j, s] = IMPLS.map(impl => results[impl][name]);
     // A ratio of heap growth, which is near zero, would only be noise.
     const ratio = (a, b) => name === LEAK ? '-' : `${(a / b).toFixed(2)}x`;
     const fmt = x => x.toFixed(name === LEAK ? 0 : 2);
-    lines.push(`| ${name} | ${fmt(v)} | ${fmt(l)} | ${fmt(j)} | ${ratio(l, v)} | ${ratio(j, v)} | ${ratio(j, l)} |`);
+    lines.push(`| ${name} | ${[v, l, t, j, s].map(fmt).join(' | ')} | ${ratio(l, v)} | ${ratio(j, v)} | ${ratio(s, v)} | ${ratio(l, s)} | ${ratio(t, s)} | ${ratio(j, s)} |`);
 }
-lines.push('', `Smallest app, min+gzip: UltraComponent ${sizes.library} B, JSX ${sizes.jsx} B.`);
+lines.push('', `Smallest app, min+gzip: UltraComponent ${sizes.library} B, JSX ${sizes.jsx} B, Solid ${sizes.solid} B.`);
 console.log(lines.join('\n'));
 if (jsonOut) writeFileSync(jsonOut, JSON.stringify({ ...results, sizes }, null, 2));

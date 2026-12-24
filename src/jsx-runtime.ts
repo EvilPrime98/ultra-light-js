@@ -202,33 +202,6 @@ function toClassList(value: unknown): string[] {
     return names.flatMap(name => typeof name === 'string' ? name.split(/\s+/).filter(Boolean) : []);
 }
 
-/**
- * @internal
- * Untyped `.jsx` sources write concise arrows such as
- * `$h1 => $h1.textContent = getCount()`, which return the assigned value. The
- * core would call that value as a cleanup, so pass on only functions.
- */
-function toCleanup(value: unknown): UltraCleanupFunction | undefined {
-    return typeof value === 'function' ? value as UltraCleanupFunction : undefined;
-}
-
-/** @internal */
-function guardTriggers(triggers: UltraTrigger[] | undefined): UltraTrigger[] | undefined {
-    return triggers?.map(trigger => ({
-        ...trigger,
-        // A trigger without a function stays that way, so the core keeps skipping it.
-        triggerFunction: trigger.triggerFunction && (node => toCleanup(trigger.triggerFunction(node)))
-    }));
-}
-
-/** @internal */
-function guardOnMount(callbacks: UltraElementProps['onMount']): UltraElementProps['onMount'] {
-    return callbacks?.map(callback => (node: UltraLightElement) => {
-        const result: unknown = callback(node);
-        return result instanceof Promise ? result.then(toCleanup) : toCleanup(result);
-    });
-}
-
 /** @internal */
 function renderArrayPropComponent(type: unknown, props: Props): UltraLightElement {
     const component = type as (props: Props) => UltraLightElement;
@@ -327,8 +300,8 @@ function createElement(tag: string, props: Props): UltraLightElement {
         eventHandler,
         attributes,
         styles,
-        trigger: guardTriggers(props.trigger as UltraTrigger[] | undefined),
-        onMount: guardOnMount(props.onMount as UltraElementProps['onMount']),
+        trigger: props.trigger as UltraTrigger[] | undefined,
+        onMount: props.onMount as UltraElementProps['onMount'],
         cleanup: bindings.length
             ? [
                 ...(props.cleanup as UltraCleanupFunction[] | undefined ?? []),
